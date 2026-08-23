@@ -70,6 +70,8 @@ fun EditAssetScreen(
     var tags by remember { mutableStateOf(asset.tags) }
     var newTag by remember { mutableStateOf("") }
     var showTagDialog by remember { mutableStateOf(false) }
+    // 新增：是否参与资产总览金额统计
+    var includeInSummary by remember { mutableStateOf(asset.includeInSummary) }
     // 日期选择器
     var showPurchaseDatePicker by remember { mutableStateOf(false) }
     var showSellDatePicker by remember { mutableStateOf(false) }
@@ -101,7 +103,8 @@ fun EditAssetScreen(
             remark = remark,
             imageUri = assetImageUri?.toString(),
             category = selectedCategory,
-            tags = tags
+            tags = tags,
+            includeInSummary = includeInSummary
         )
         onSaveAsset(updatedAsset)
         Toast.makeText(context, "编辑成功", Toast.LENGTH_SHORT).show()
@@ -299,6 +302,34 @@ fun EditAssetScreen(
                         StatusRadioButton("已退役", assetStatus) { assetStatus = it }
                         StatusRadioButton("已售出", assetStatus) { assetStatus = it }
                     }
+                }
+            }
+            // 新增：总览统计开关
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("参与资产总览统计", style = MaterialTheme.typography.titleMedium)
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            "关闭后不计入总资产价值与日均总成本（卡片自身仍显示）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = includeInSummary,
+                        onCheckedChange = { includeInSummary = it }
+                    )
                 }
             }
             // 7. 退役/售出补充信息

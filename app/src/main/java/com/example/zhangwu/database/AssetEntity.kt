@@ -18,7 +18,8 @@ data class AssetEntity(
     val sellPrice: Double? = null,
     val remark: String = "",
     val imageUri: String? = null,
-    val tags: String = "[]" // JSON string of tags
+    val tags: String = "[]", // JSON string of tags
+    val includeInSummary: Boolean = true // 是否计入资产总览的金额统计（单个卡片日均成本不受影响）
 ) {
     // Helper to compute used days based on purchase date
     fun getUsedDays(): Int {

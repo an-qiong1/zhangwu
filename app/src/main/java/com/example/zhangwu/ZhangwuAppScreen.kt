@@ -521,11 +521,13 @@ fun ZhangwuAppScreenContent(
                     "已退役" -> retired++
                     "已售出" -> sold++
                 }
-                valueSum += a.purchasePrice
-                // 日均成本基于实际使用天数
-                val days = a.usedDays()
-                if (days > 0) {
-                    dailyCostSum += a.purchasePrice / days
+                // 数量统计照算，金额与日均成本按 includeInSummary 开关决定是否计入总览
+                if (a.includeInSummary) {
+                    valueSum += a.purchasePrice
+                    val days = a.usedDays()
+                    if (days > 0) {
+                        dailyCostSum += a.purchasePrice / days
+                    }
                 }
             }
             AssetStats(serving, retired, sold, valueSum, dailyCostSum)

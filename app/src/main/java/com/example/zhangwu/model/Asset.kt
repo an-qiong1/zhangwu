@@ -22,7 +22,8 @@ data class Asset(
     val sellPrice: Double? = null,
     val remark: String = "",
     val imageUri: String? = null,
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val includeInSummary: Boolean = true // 是否计入资产总览的金额统计（单个卡片日均成本不受影响）
 ) {
     // 是否设置了预期使用年限
     val hasExpectedYears: Boolean
@@ -93,7 +94,8 @@ fun AssetEntity.toAsset(): Asset {
         sellPrice = this.sellPrice,
         remark = this.remark,
         imageUri = this.imageUri,
-        tags = tags
+        tags = tags,
+        includeInSummary = this.includeInSummary
     )
 }
 
@@ -112,6 +114,7 @@ fun Asset.toAssetEntity(): AssetEntity {
         sellPrice = this.sellPrice,
         remark = this.remark,
         imageUri = this.imageUri,
-        tags = tagsJson
+        tags = tagsJson,
+        includeInSummary = this.includeInSummary
     )
 }

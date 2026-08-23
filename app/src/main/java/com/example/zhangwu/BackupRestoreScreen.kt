@@ -520,7 +520,7 @@ private fun WebDavConfigDialog(
 
 // ===================== 数据模型 =====================
 data class BackupData(
-    val version: Int = 2,
+    val version: Int = 3,
     val assets: List<Asset>,
     val wishlist: List<WishItem>,
     val categories: List<String>,

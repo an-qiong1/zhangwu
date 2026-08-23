@@ -9,7 +9,7 @@ import android.content.Context
 
 @Database(
     entities = [AssetEntity::class, WishEntity::class, CategoryEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -115,6 +115,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 版本 7 → 8 迁移：给 assets 表新增 includeInSummary 列
+         * 用于控制单个资产是否计入资产总览的金额统计（数量统计和单卡片日均成本不受影响）
+         * 默认值 1 = 参与总览（保持老数据历史语义）
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE assets ADD COLUMN includeInSummary INTEGER NOT NULL DEFAULT 1"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -122,7 +135,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "zhangwu_database"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .build()
                 INSTANCE = instance
                 instance
