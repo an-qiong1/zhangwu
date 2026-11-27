@@ -31,6 +31,7 @@ import com.example.zhangwu.viewmodel.CategoryViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlinx.coroutines.launch
 
 /**
  * 添加资产页面（修复安全区域适配版）
@@ -64,6 +65,8 @@ fun AddAssetScreen(
     var tags by remember { mutableStateOf(emptyList<String>()) }
     var newTag by remember { mutableStateOf("") }
     var showTagDialog by remember { mutableStateOf(false) }
+    // 新增：快速添加弹窗
+    var showSmartAddDialog by remember { mutableStateOf(false) }
     // 新增：是否参与资产总览金额统计（默认开启）
     var includeInSummary by remember { mutableStateOf(true) }
     // 日期选择器
@@ -72,10 +75,16 @@ fun AddAssetScreen(
     val purchaseDatePickerState = rememberDatePickerState()
     val sellDatePickerState = rememberDatePickerState()
     // 图片选择器
+    val scope = rememberCoroutineScope()
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        assetImageUri = uri
+        // 修复：选图即压缩成缩略图再预览（大图不在内存里撑，保存时不再压）；压缩在后台线程做，不卡界面
+        if (uri != null) {
+            scope.launch {
+                assetImageUri = ImageCompressor.compressAsync(context, uri) ?: uri
+            }
+        }
     }
     // 日期格式化
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.CHINA) }
@@ -125,6 +134,31 @@ fun AddAssetScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // 新增：快速添加入口（粘贴文本 / 购物截图 OCR → 自动填表）
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showSmartAddDialog = true }
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "⚡ 快速添加",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "粘贴商品文本或购物截图，自动识别名称/价格/日期",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             // 1. 图片上传区域
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -596,6 +630,41 @@ fun AddAssetScreen(
                 }
             }
         }
+    }
+
+    // 新增：快速添加弹窗 → 解析结果「填入表单」
+    if (showSmartAddDialog) {
+        SmartAddDialog(
+            onDismiss = { showSmartAddDialog = false },
+            categories = categoryList,
+            onApply = { result ->
+                // 填入表单各字段（用户确认保存时才会真正写入）
+                assetName = result.name
+                if (result.price != null) {
+                    purchasePrice = if (result.price == result.price.toLong().toDouble()) {
+                        result.price.toLong().toString()
+                    } else {
+                        result.price.toString()
+                    }
+                }
+                if (result.date.isNotBlank()) {
+                    purchaseDate = result.date
+                }
+                // 品类：解析命中的分类若在现有列表中才填入；否则保留原值由用户选
+                if (result.category.isNotBlank() && categoryList.contains(result.category)) {
+                    selectedCategory = result.category
+                }
+                // 截图落盘路径 → 直接作为资产图片（已是 filesDir/images 下的小图，仍压缩成 thumb_ 缩略图统一口径）
+                if (result.imagePath.isNotBlank()) {
+                    scope.launch {
+                        assetImageUri = Uri.fromFile(java.io.File(result.imagePath)).let {
+                            ImageCompressor.compressAsync(context, it) ?: it
+                        }
+                    }
+                }
+                Toast.makeText(context, "已填入，请确认后保存", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 }
 
