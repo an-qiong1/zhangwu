@@ -78,10 +78,12 @@ data class Asset(
 }
 
 // Conversion extensions
+// 修复：Gson 提为单例（线程安全），避免每次转换 new 一个（37 行列表一次冷启动就少建 74 个对象）
+private val assetGson = Gson()
+
 fun AssetEntity.toAsset(): Asset {
-    val gson = Gson()
     val type = object : TypeToken<List<String>>() {}.type
-    val tags = gson.fromJson(this.tags, type) as List<String>
+    val tags = assetGson.fromJson(this.tags, type) as List<String>
     return Asset(
         id = this.id.toInt(),
         name = this.name,
@@ -100,8 +102,7 @@ fun AssetEntity.toAsset(): Asset {
 }
 
 fun Asset.toAssetEntity(): AssetEntity {
-    val gson = Gson()
-    val tagsJson = gson.toJson(this.tags)
+    val tagsJson = assetGson.toJson(this.tags)
     return AssetEntity(
         id = this.id.toLong(),
         name = this.name,

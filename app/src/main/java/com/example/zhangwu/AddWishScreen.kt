@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +32,7 @@ import com.example.zhangwu.viewmodel.WishViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 
@@ -53,11 +55,21 @@ fun AddWishScreen(
     var remark by remember { mutableStateOf("") }
     var wishImageUri by remember { mutableStateOf<Uri?>(null) }
 
+    // 新增：快速添加弹窗
+    var showSmartAddDialog by remember { mutableStateOf(false) }
+    // 心愿模型无品类字段 → 品类匹配结果仅内部使用不落库，传空列表即可
+
     // 图片选择器
+    val scope = rememberCoroutineScope()
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        wishImageUri = uri
+        // 修复：选图即压缩成缩略图再预览（大图不在内存里撑）；压缩在后台线程做，不卡界面
+        if (uri != null) {
+            scope.launch {
+                wishImageUri = ImageCompressor.compressAsync(context, uri) ?: uri
+            }
+        }
     }
 
     // 修复：添加日期选择器状态
@@ -88,6 +100,31 @@ fun AddWishScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // 新增：快速添加入口（粘贴文本 / 购物截图 OCR → 自动填表）
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showSmartAddDialog = true }
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "⚡ 快速添加",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "粘贴商品文本或购物截图，自动识别名称/价格/日期",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             // 1. 图片上传区域
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -237,5 +274,36 @@ fun AddWishScreen(
         ) {
             DatePicker(state = targetDatePickerState)
         }
+    }
+
+    // 新增：快速添加弹窗 → 解析结果「填入表单」
+    if (showSmartAddDialog) {
+        SmartAddDialog(
+            onDismiss = { showSmartAddDialog = false },
+            categories = emptyList(), // 心愿模型无品类字段
+            onApply = { result ->
+                // 填入表单各字段（用户确认保存时才会真正写入）
+                name = result.name
+                if (result.price != null) {
+                    price = if (result.price == result.price.toLong().toDouble()) {
+                        result.price.toLong().toString()
+                    } else {
+                        result.price.toString()
+                    }
+                }
+                if (result.date.isNotBlank()) {
+                    targetDate = result.date
+                }
+                // 截图落盘路径 → 直接作为心愿图片（已是 filesDir/images 下的小图，仍压缩成 thumb_ 缩略图统一口径）
+                if (result.imagePath.isNotBlank()) {
+                    scope.launch {
+                        wishImageUri = Uri.fromFile(java.io.File(result.imagePath)).let {
+                            ImageCompressor.compressAsync(context, it) ?: it
+                        }
+                    }
+                }
+                Toast.makeText(context, "已填入，请确认后保存", Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 }

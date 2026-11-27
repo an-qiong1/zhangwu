@@ -1,9 +1,8 @@
 package com.example.zhangwu
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -12,10 +11,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -50,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -144,11 +140,11 @@ fun HorizontalScrollableCategoryBar(
             }
             
             // 修复：移除描边/边框，使用Material You动态取色
+            // 修复：去掉 animateContentSize（200ms 过渡在滑动时是每帧负担），极致轻量
             Surface(
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.large) // 风格改造：使用大圆角
-                    .clickable(onClick = { onCategorySelect(category) })
-                    .animateContentSize(tween(200)),
+                    .clickable(onClick = { onCategorySelect(category) }),
                 color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent, // 修复：选中态使用Material You动态主色，未选中态无背景
                 border = null // 修复：移除所有描边/边框
             ) {
@@ -206,10 +202,25 @@ fun ItemCard(
     }
 
     // 方案A：整宽横向大卡片，左图右文，高度 wrap content，永不裁切
+    // 新增：解码尺寸（120dp 图框，避免全尺寸解码）与 ImageRequest 缓存（避免每次重组重建对象）
+    // 修复：LocalContext/LocalDensity 是 Composable 调用，不能放进 remember 块；先取到临时变量
+    val imageDensity = LocalDensity.current
+    val imageContext = LocalContext.current
+    val imageRequest = remember(asset.imageUri) {
+        asset.imageUri?.let { uri ->
+            ImageRequest.Builder(imageContext)
+                .data(uri)
+                .size(imageDensity.run { 120.dp.roundToPx() })
+                .build()
+        }
+    }
+    // 修复：死路径（老数据的图已丢）直接回落图标，不做一次注定失败的加载
+    val imageLoadable = remember(asset.imageUri) {
+        asset.imageUri?.let { ImageCompressor.isLoadable(imageContext, Uri.parse(it)) } == true
+    }
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(8.dp, MaterialTheme.shapes.large, false)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -221,8 +232,8 @@ fun ItemCard(
                 MaterialTheme.colorScheme.surface
             }
         ),
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        shape = MaterialTheme.shapes.large
+        // 修复：滚动路径上的卡片不去画 4dp 阴影（每帧 overdraw），极致轻量
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             // 选择状态指示
@@ -259,12 +270,9 @@ fun ItemCard(
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!asset.imageUri.isNullOrBlank()) {
+                    if (imageRequest != null && imageLoadable) {
                         AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current)
-                                .data(asset.imageUri)
-                                .crossfade(true)
-                                .build(),
+                            model = imageRequest,
                             contentDescription = asset.name,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
@@ -663,8 +671,8 @@ fun ZhangwuAppScreenContent(
                     } else {
                         MaterialTheme.colorScheme.surface
                     }
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                )
+                // 修复：去掉 elevation（shadow 已画一层，别双重阴影 overdraw）
             ) {
                 Row(
                     modifier = Modifier
@@ -724,15 +732,13 @@ fun ZhangwuAppScreenContent(
                 // ===================== 主内容（资产/心愿/设置）放在下层 =====================
                 // 资产主页面
                 if (selectedTab == 0) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(1),
+                    LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 160.dp)
                     ) {
                         // 页面标题（整宽）— horizontalPadding=0 因 Grid contentPadding 已提供 16dp
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item {
                             CommonPageTitle(
                                 title = "掌物",
                                 showSearchIcon = true,
@@ -744,7 +750,7 @@ fun ZhangwuAppScreenContent(
                         }
 
                         // 资产总览卡片（整宽）
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item {
                             // 风格改造：资产总览卡片，使用大圆角和柔和的背景色
                             Card(
                                 modifier = Modifier
@@ -792,7 +798,7 @@ fun ZhangwuAppScreenContent(
                         }
 
                         // 分类+排序切换（整宽）
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item {
                             // ===================== 分类+排序切换（新增排序按钮） =====================
                             // 修复：给分类标签和筛选图标做独立布局，预留足够空间，彻底解决重叠
                             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -861,7 +867,7 @@ fun ZhangwuAppScreenContent(
                         }
 
                         // 间距（整宽）
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item {
                             Spacer(modifier = Modifier.height(8.dp))
                         }
 
@@ -869,7 +875,9 @@ fun ZhangwuAppScreenContent(
                         items(
                             items = displayAssets,
                             // 用 asset.id 作为 key，避免滑动时全量重组
-                            key = { asset -> asset.id }
+                            key = { asset -> asset.id },
+                            // 新增：contentType 统一为资产卡片类型，列表项类型在滑动回收时不做无谓重组
+                            contentType = { "asset" }
                         ) { asset ->
                             ItemCard(
                                 asset = asset,
@@ -898,7 +906,7 @@ fun ZhangwuAppScreenContent(
 
                         // 修复：空状态提示，避免"看不到卡片"误判为数据丢失
                         if (displayAssets.isEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()

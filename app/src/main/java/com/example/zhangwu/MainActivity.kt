@@ -33,6 +33,7 @@ import androidx.lifecycle.LifecycleObserver
 import androidx.lifecycle.OnLifecycleEvent
 import androidx.lifecycle.lifecycleScope
 import com.example.zhangwu.webdav.AutoSyncHelper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -54,8 +55,9 @@ class MainActivity : ComponentActivity() {
 
         @OnLifecycleEvent(Lifecycle.Event.ON_START)
         fun onAppForegrounded() {
-            // 进入 APP 时检查是否需要首次同步
+            // 修复：进入 APP 时检查首次同步，延迟 3 秒再跑，别跟首屏抢资源（冷启动提速）
             lifecycleScope.launch {
+                delay(3000)
                 val needRestore = autoSyncHelper.checkFirstSync()
                 if (needRestore) {
                     runOnUiThread {

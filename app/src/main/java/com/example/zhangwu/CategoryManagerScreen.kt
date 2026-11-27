@@ -4,7 +4,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -127,9 +126,8 @@ fun CategoryManagerScreen(
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .animateItem()
-                                    .scale(if (isDragging) 1.02f else 1.0f) // 修复：添加拖拽反馈动画，拖拽时轻微放大
-                                    .shadow(if (isDragging) 12.dp else 2.dp, RoundedCornerShape(12.dp)), // 修复：添加拖拽反馈动画，拖拽时增加阴影
+                                    // 修复：去掉 animateItem() 和拖拽 scale/shadow 动画（列表滑动时都是每帧负担，极致轻量）
+                                    .shadow(if (isDragging) 6.dp else 2.dp, RoundedCornerShape(12.dp)), // 拖拽中略提亮阴影，其余保持不变
                                 shape = RoundedCornerShape(12.dp),
                                 colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface),
                                 border = CardDefaults.outlinedCardBorder()

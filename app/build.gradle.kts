@@ -66,6 +66,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // 监听 APP 前后台切换（用于自动同步）
     implementation("androidx.lifecycle:lifecycle-process:2.6.1")
+    // 快速添加：ML Kit 中文离线 OCR（bundle 版自带模型，~10MB，已获用户同意）
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.room.testing)

@@ -32,6 +32,7 @@ import com.example.zhangwu.viewmodel.CategoryViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlinx.coroutines.launch
 
 /**
  * 编辑资产页面
@@ -78,10 +79,16 @@ fun EditAssetScreen(
     val purchaseDatePickerState = rememberDatePickerState(initialSelectedDateMillis = asset.purchaseDate)
     val sellDatePickerState = rememberDatePickerState(initialSelectedDateMillis = asset.sellDate)
     // 图片选择器
+    val scope = rememberCoroutineScope()
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        assetImageUri = uri
+        // 修复：选图即压缩成缩略图再预览（大图不在内存里撑，保存时不再压）；压缩在后台线程做，不卡界面
+        if (uri != null) {
+            scope.launch {
+                assetImageUri = ImageCompressor.compressAsync(context, uri) ?: uri
+            }
+        }
     }
     // 日期格式化
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.CHINA) }

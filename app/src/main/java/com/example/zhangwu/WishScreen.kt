@@ -1,13 +1,12 @@
 package com.example.zhangwu
 
+import android.net.Uri
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -18,9 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,16 +97,14 @@ fun WishScreen(
                 }
             } else {
                 Spacer(modifier = Modifier.height(8.dp))
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(1),
+                LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     // 修复：底部内容间距加到 240.dp，保证最后一行卡片不被底部导航栏 + FAB 覆盖
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 160.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     // 心愿总览大卡片（占满全宽）
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item {
                         WishOverviewCard(
                             totalCount = totalCount,
                             totalPrice = totalPrice
@@ -238,10 +235,23 @@ fun WishCard(
         "%.1f".format(wish.price)
     }
 
+    // 新增：缓存 ImageRequest + 解码尺寸（120dp 图框，避免全尺寸解码；必须放函数体顶层，不能在 if 分支内 remember）
+    // 修复：LocalContext/LocalDensity 是 Composable 调用，不能放进 remember 块；先取到临时变量
+    // 修复：死路径（老数据的图已丢）直接回落图标，不做一次注定失败的加载
+    val wishContext = LocalContext.current
+    val wishDensity = LocalDensity.current
+    val wishImageLoadable = wish.imageUri.isNotBlank() &&
+            ImageCompressor.isLoadable(wishContext, Uri.parse(wish.imageUri))
+    val wishImageRequest = remember(wish.imageUri) {
+        ImageRequest.Builder(wishContext)
+            .data(wish.imageUri)
+            .size(wishDensity.run { 120.dp.roundToPx() })
+            .build()
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(8.dp, MaterialTheme.shapes.large, false)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -253,8 +263,8 @@ fun WishCard(
                 MaterialTheme.colorScheme.surface
             }
         ),
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        shape = MaterialTheme.shapes.large
+        // 修复：滚动路径上的卡片不去画 4dp 阴影（每帧 overdraw），极致轻量
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             // 选择状态指示
@@ -291,12 +301,9 @@ fun WishCard(
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (wish.imageUri.isNotBlank()) {
+                    if (wishImageLoadable) {
                         AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current)
-                                .data(wish.imageUri)
-                                .crossfade(true)
-                                .build(),
+                            model = wishImageRequest,
                             contentDescription = wish.name,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop

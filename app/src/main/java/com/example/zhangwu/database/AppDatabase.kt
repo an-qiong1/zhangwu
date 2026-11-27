@@ -44,11 +44,19 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
-         * 版本 3 → 4 迁移：空操作
+         * 版本 3 → 4 迁移：兼容历史"夹生库"（user_version=3 但心愿表名为 wishlist）
+         * 新版 WishEntity 表名为 wishes，升级时把旧表改名保留数据，避免心愿丢失
          */
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // no-op
+                // 修复：wishlist → wishes 改名，仅当旧表存在且新表不存在时执行（幂等）
+                val c1 = db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='wishlist'")
+                val hasWishlist = try { c1.moveToFirst() } finally { c1.close() }
+                val c2 = db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='wishes'")
+                val hasWishes = try { c2.moveToFirst() } finally { c2.close() }
+                if (hasWishlist && !hasWishes) {
+                    db.execSQL("ALTER TABLE wishlist RENAME TO wishes")
+                }
             }
         }
 
@@ -119,12 +127,22 @@ abstract class AppDatabase : RoomDatabase() {
          * 版本 7 → 8 迁移：给 assets 表新增 includeInSummary 列
          * 用于控制单个资产是否计入资产总览的金额统计（数量统计和单卡片日均成本不受影响）
          * 默认值 1 = 参与总览（保持老数据历史语义）
+         * 修复：兼容历史"夹生库"（列已存在时跳过 ADD COLUMN，否则升级直接崩）
          */
         val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    "ALTER TABLE assets ADD COLUMN includeInSummary INTEGER NOT NULL DEFAULT 1"
-                )
+                val cursor = db.query("PRAGMA table_info(assets)")
+                var hasColumn = false
+                try {
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(1) == "includeInSummary") { hasColumn = true; break }
+                    }
+                } finally { cursor.close() }
+                if (!hasColumn) {
+                    db.execSQL(
+                        "ALTER TABLE assets ADD COLUMN includeInSummary INTEGER NOT NULL DEFAULT 1"
+                    )
+                }
             }
         }
 
