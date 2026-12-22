@@ -6,9 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.zhangwu.database.AppDatabase
 import com.example.zhangwu.database.AssetRepository
 import com.example.zhangwu.database.WishRepository
+import com.example.zhangwu.ImageCompressor
 import com.example.zhangwu.model.Asset
 import com.example.zhangwu.model.WishItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -60,6 +63,16 @@ class WishViewModel(application: Application) : AndroidViewModel(application) {
     fun insertAll(wishes: List<WishItem>) {
         viewModelScope.launch {
             repository.replaceAll(wishes)
+        }
+    }
+
+    /** 修复：把历史只存了 content:// 临时地址的心愿图片尝试压缩落盘并回写，失败保持原值 */
+    fun repairLegacyImages() = viewModelScope.launch(Dispatchers.IO) {
+        val app = getApplication<Application>()
+        for (wish in repository.getAllWishes().first()) {
+            if (!ImageCompressor.needsMigration(wish.imageUri)) continue
+            val migrated = ImageCompressor.migrateAsync(app, wish.imageUri)
+            if (migrated != null) repository.updateWish(wish.copy(imageUri = migrated))
         }
     }
 

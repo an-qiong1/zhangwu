@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.*
@@ -67,7 +66,13 @@ fun AddWishScreen(
         // 修复：选图即压缩成缩略图再预览（大图不在内存里撑）；压缩在后台线程做，不卡界面
         if (uri != null) {
             scope.launch {
-                wishImageUri = ImageCompressor.compressAsync(context, uri) ?: uri
+                // 修复：压缩失败绝不回退存 content:// 临时地址（会导致备份恢复和删原图后丢图）
+                val compressed = ImageCompressor.compressAsync(context, uri)
+                if (compressed != null) {
+                    wishImageUri = compressed
+                } else {
+                    Toast.makeText(context, "图片处理失败，请重选", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -80,25 +85,25 @@ fun AddWishScreen(
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.CHINA) }
     fun onDateSelected(date: Long): String = dateFormat.format(Date(date))
     
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("添加心愿") },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        }
-    ) {innerPadding ->
+    // 统一：与添加资产等二级页一致，使用 CommonPageTitle + systemBarsPadding
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding()
+    ) {
+        CommonPageTitle(
+            title = "添加心愿",
+            showBackButton = true,
+            onBackClick = onBackClick
+        )
         Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxSize()
-                .padding(innerPadding)
                 .verticalScroll(scrollState)
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 新增：快速添加入口（粘贴文本 / 购物截图 OCR → 自动填表）
             Card(
@@ -114,7 +119,7 @@ fun AddWishScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        "⚡ 快速添加",
+                        "快速添加",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -134,11 +139,11 @@ fun AddWishScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
+                        .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text("心愿图片", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
                             .size(120.dp)
@@ -189,7 +194,7 @@ fun AddWishScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             
             // 目标日期
             OutlinedTextField(
@@ -209,7 +214,7 @@ fun AddWishScreen(
                     }
                 }
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // 备注
             OutlinedTextField(
@@ -220,7 +225,7 @@ fun AddWishScreen(
                 shape = RoundedCornerShape(12.dp),
                 maxLines = 3
             )
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(24.dp))
             
             // 保存按钮
             Button(

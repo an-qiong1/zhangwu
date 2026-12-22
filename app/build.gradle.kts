@@ -19,19 +19,24 @@ configure<ApplicationExtension> {
         applicationId = "com.example.zhangwu"
         minSdk = 36
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // 新增：release 开启 R8 代码压缩与资源压缩，减小安装包体积
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // 新增：release 用本机调试签名，保证手机上的已有安装能直接覆盖升级（换签名=必须卸载，会丢数据）。
+            // 若以后要上应用商店，再单独建正式 keystore 并接受一次卸载重装。
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -40,6 +45,8 @@ configure<ApplicationExtension> {
     }
     buildFeatures {
         compose = true
+        // 新增：设置页要读 BuildConfig.VERSION_NAME 显示版本号
+        buildConfig = true
     }
 }
 

@@ -79,7 +79,7 @@ fun WishScreen(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(24.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(
                             Icons.Default.Favorite,
@@ -96,12 +96,12 @@ fun WishScreen(
                     }
                 }
             } else {
-                Spacer(modifier = Modifier.height(8.dp))
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    // 修复：底部内容间距加到 240.dp，保证最后一行卡片不被底部导航栏 + FAB 覆盖
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 160.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    // 改造：底部留白 112dp，和资产页/设置页统一（72dp 悬浮胶囊 + 呼吸空间）
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp),
+                    // 统一：模块间距 12dp，与资产页一致
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // 心愿总览大卡片（占满全宽）
                     item {
@@ -168,14 +168,12 @@ fun WishOverviewCard(
     totalPrice: Double
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = MaterialTheme.shapes.large,
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
-        Column(modifier = Modifier.padding(24.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 "心愿总览 ($totalCount)",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -82,7 +82,13 @@ fun AddAssetScreen(
         // 修复：选图即压缩成缩略图再预览（大图不在内存里撑，保存时不再压）；压缩在后台线程做，不卡界面
         if (uri != null) {
             scope.launch {
-                assetImageUri = ImageCompressor.compressAsync(context, uri) ?: uri
+                // 修复：压缩失败绝不回退存 content:// 临时地址（会导致备份恢复和删原图后丢图）
+                val compressed = ImageCompressor.compressAsync(context, uri)
+                if (compressed != null) {
+                    assetImageUri = compressed
+                } else {
+                    Toast.makeText(context, "图片处理失败，请重选", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -132,7 +138,7 @@ fun AddAssetScreen(
                 .weight(1f) // 核心修复2：权重占满剩余空间，按钮固定底部
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 新增：快速添加入口（粘贴文本 / 购物截图 OCR → 自动填表）
             Card(
@@ -148,7 +154,7 @@ fun AddAssetScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        "⚡ 快速添加",
+                        "快速添加",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -168,11 +174,11 @@ fun AddAssetScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
+                        .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text("资产图片", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
                             .size(120.dp)
@@ -238,7 +244,7 @@ fun AddAssetScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp)
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             // 4. 品类选择
             // 修复：添加品类选择功能，使用弹窗下拉选择的交互形式
             // 4. 品类选择
@@ -263,7 +269,7 @@ fun AddAssetScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             // 新增：标签管理
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -296,7 +302,7 @@ fun AddAssetScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             // 5. 购买时间
             OutlinedTextField(
                 value = purchaseDate,
@@ -319,6 +325,7 @@ fun AddAssetScreen(
             // 5. 资产状态选择
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -337,6 +344,7 @@ fun AddAssetScreen(
             // 新增：总览统计开关
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
             ) {
                 Row(
@@ -366,6 +374,7 @@ fun AddAssetScreen(
             if (assetStatus != "服役中") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
                 ) {
                     Column(
@@ -415,7 +424,7 @@ fun AddAssetScreen(
                 maxLines = 5,
                 shape = RoundedCornerShape(12.dp)
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
         // 8. 保存按钮（固定底部，不被遮挡）
         Button(
@@ -425,7 +434,7 @@ fun AddAssetScreen(
                 .height(56.dp)
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding(), // 核心修复3：适配底部手势栏安全区域
-            shape = MaterialTheme.shapes.medium
+            shape = RoundedCornerShape(12.dp)
         ) {
             Text("保存资产", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
@@ -487,7 +496,7 @@ fun AddAssetScreen(
                     .fillMaxWidth()
                     .padding(16.dp)
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // 弹窗标题
                 Text(
@@ -502,7 +511,7 @@ fun AddAssetScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { 
                                 selectedCategory = category
                                 showCategoryDialog = false
@@ -534,7 +543,7 @@ fun AddAssetScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    shape = MaterialTheme.shapes.medium
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("取消", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
@@ -553,7 +562,7 @@ fun AddAssetScreen(
                     .fillMaxWidth()
                     .padding(16.dp)
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // 弹窗标题
                 Text(
@@ -624,7 +633,7 @@ fun AddAssetScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    shape = MaterialTheme.shapes.medium
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("确定", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }

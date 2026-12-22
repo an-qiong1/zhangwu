@@ -78,7 +78,7 @@ app/src/main/java/com/example/zhangwu/
 ### 4.1 主题与颜色
 
 - 统一包在 `ZhangwuTheme { }` 内，深浅色由 `ThemeViewModel` + 系统设置决定。
-- **优先用 `MaterialTheme.colorScheme.*`**（dynamicColor 在 Android 12+ 默认开启，跟随系统壁纸取色）；不要在业务代码里写死 `Color(0xFF...)`。现存少量硬编码状态色是历史遗留，新代码别再增加。
+- **优先用 `MaterialTheme.colorScheme.*`**（dynamicColor 已关闭，使用项目自带静态色板，深浅色切换即时生效）；不要在业务代码里写死 `Color(0xFF...)`。现存少量硬编码状态色是历史遗留，新代码别再增加。
 - 语义约定：
   - `primary/onPrimary` — 主操作、选中态、FAB
   - `surface` — 卡片背景；`background` — 页面背景
@@ -94,6 +94,16 @@ app/src/main/java/com/example/zhangwu/
   - 表单页卡片、输入框、图片框：`RoundedCornerShape(12.dp)`
 - 同一屏内圆角必须一致，不要 12dp/16dp/20dp 混用。
 
+### 4.2.1 间距阶梯（4dp 基准，全 app 统一）
+
+- **4dp**：同组紧邻元素（图标↔文字、标签↔数值）
+- **8dp**：标题与首个内容、卡片内小节之间、同组按钮/标签之间
+- **12dp**：模块与模块之间（卡片之间、总览卡↔分类栏↔列表卡）、表单项之间、弹窗内元素之间
+- **16dp**：页面左右边距、卡片内边距、大分区之间
+- **24dp**：保存按钮前的分组留白、空状态内边距
+- **160dp**：列表底部防底栏/FAB 遮挡留白
+- 不要在模块之间额外叠加卡片自身 `padding(vertical=...)` 和 `Spacer`，避免空隙翻倍。
+
 ### 4.3 排版
 
 - 用 `MaterialTheme.typography.*` 或 `Type.kt` 已有 scale；项目实际高频值：
@@ -105,7 +115,7 @@ app/src/main/java/com/example/zhangwu/
 ### 4.4 公共组件（**必须复用，不要重造**）
 
 - `CommonPageTitle(title, showBackButton, showSearchIcon, horizontalPadding=16.dp, ...)`：
-  - 22sp ExtraBold 标题、48dp 图标按钮、24dp 图标、12dp 垂直 padding
+  - 22sp ExtraBold 标题、48dp 图标按钮、24dp 图标、8dp 垂直 padding
   - 所有二级页面顶部统一用它，不用裸 `TopAppBar`（除历史页面外）
 - `CommonAddFAB(onClick)`：primary 底、onPrimary 图标，`padding(end=16.dp, bottom=72.dp)`，给底部导航留位置
 - `CommonEmptyState(icon, text)`：空状态
@@ -124,7 +134,7 @@ app/src/main/java/com/example/zhangwu/
 ### 4.6 交互反馈
 
 - 操作结果用 `Toast.makeText(context, "...", Toast.LENGTH_SHORT).show()`，文案短、中文。
-- 确认类操作用 `AlertDialog`（标题 + 内容 + 确定/取消），危险操作文案带 ⚠️ 提示。
+- 确认类操作用 `AlertDialog`（标题 + 内容 + 确定/取消），危险操作文案写清后果、不用 emoji（可配图标）。
 - 表单校验失败统一提示"请填写完整基础信息"，不要每个字段单独弹窗。
 - 日期选择用 `rememberDatePickerState()` + `DatePickerDialog`，格式 `yyyy-MM-dd`（`Locale.CHINA`）。
 - 动画克制：`animateContentSize` 只用于必要的展开，列表项不要加尺寸动画；动画走 Compose 原生（GPU）。
@@ -159,12 +169,20 @@ app/src/main/java/com/example/zhangwu/
 
 已拍板范围与口径（详见 `temp/zhangwu/问题清单_20261126.md`）：
 
-- 资产 + 心愿单都做；入口为"粘贴文本（正则）"+"购物截图（ML Kit 中文离线 OCR）"两个 tab。
-- 商品链接直接抓取**不做**（电商反爬/登录态，纯 app 内不可行）。
+- 资产 + 心愿单都做；入口两个 tab：粘贴文本/链接（一个框自动分流）/ 购物截图（ML Kit 中文离线 OCR）。分享链接原为第三个 tab，2026-11-27 按用户要求合并进粘贴框。
 - 流程：解析 → **可编辑预览** →「填入表单」→ 用户确认保存。不做无人值守一键添加。
 - 交互遵守第 4 节：入口放添加页顶部，用 `RoundedCornerShape(12.dp)` 卡片、primary 主按钮、中文短文案、Toast 反馈；OCR 跑后台线程。
 - 截图直接落盘进 `filesDir/images/`（复用第 6 节方案），与手动选图同一套逻辑。
 - 品类用关键词匹配现有分类，猜不中留"未分类"，不硬猜。
+
+### 7.1 2026-11-27 识别增强（用户反馈后拍板，覆盖原口径）
+
+- **名称识别**（`SmartAddParser.kt`）：签收图地址/手机号/签收字段标签整行剔除；「商品名称/品名/标题：」标签直取；评分从"越长越好"改成"6~30字中等长度加分、超长降权"，弱噪声词（包邮/旗舰店）只扣分不整行删。
+- **购物截图自动裁商品图**（`ProductImageCropper.kt`）：OCR 同时拿文字块位置，用 24×24 空白网格 + 直方图法推断"无文字的大块近方形区域"当商品图，裁图落盘 `filesDir/images/smart_{uuid}.jpg`，和信息一起填入表单；UI 给开关可切回整图。文字密集的签收单推不出商品图时返回 null，不硬裁。
+- **分享链接解析**（`ProductLinkResolver.kt`）：粘贴框统一收文本/链接（不再单独开分享链接页），有链接才走提 URL → OkHttp 抓 og:title/og:image/JSON-LD 价格 → 商品图下载落盘 `link_{uuid}.jpg`。**如实预期**：电商页常跳登录/反爬，抓不到就降级回口令文本提名字，不保证每次成；用户明确拍板**不接付费第三方解析**（要花钱+联网上传，破"纯本地"承诺）。复用已有 OkHttp，不新增依赖。
+- **OCR 二次识别增强**（2026-11-27 用户实测后二次改造）：`OcrEnhancer.kt`（Android 侧，价格行裁出放大 3 倍重识 + 整图灰度提对比重识）+ `OcrPostProcessor.kt`（纯 JVM：¥+4~5位以00结尾才修小数点、乱码字符占比判定、双次名称择优）。治"¥129.00 认成 ¥12900""商品名认成乱码"。保守策略：8999/1999 不以00结尾绝不动、无¥纯整数不动。
+- **商品图裁剪改造**：`ProductImageAnchorCropper.kt` 文字锚点反推法（认标题→反推图在上方/左侧）优先，原 `ProductImageCropper.kt` 空白矩形法兜底；`CropAdjustPanel.kt` 提供四滑块手动微调框，纯 Compose 不加依赖。用户实测空白法裁不出商品图，锚点法参考火山引擎同类方案。
+- 上述纯逻辑均配 JVM 单测（共 52 例），改完跑 `./gradlew testDebugUnitTest` 验证；2026-11-27 已装机覆盖验证，数据完好。
 
 ## 8. 已知技术债与诊断报告
 
@@ -172,7 +190,7 @@ app/src/main/java/com/example/zhangwu/
 
 - `滑动掉帧诊断_20261126.md` + `问题清单_20261126.md`：掉帧 P0（图片 `.size()`、去双重阴影、ImageRequest 缓存）、P1/P2 零碎优化
 - `心愿图片同步丢图诊断_20261126.md`：URI 临时授权导致丢图、恢复先清空再写回
-- 状态：均为静态分析，**未改代码、未跑真机**。环境无设备、无 JDK/SDK；真机补测需先解决。
+- 状态：上述诊断均为静态分析、未跑真机。**2026-11-27 环境已补齐**：JDK 21（`D:\android-studio\jbr`）+ Android SDK 36（`D:\Android\Sdk`），`./gradlew testDebugUnitTest` 可正常跑；真机 UI/OCR 仍需手动验收。
 
 ## 9. 数据库与迁移规范（已发现真实缺陷，必须遵守）
 

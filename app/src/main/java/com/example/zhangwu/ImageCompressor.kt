@@ -6,8 +6,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.UUID
 
@@ -21,8 +23,11 @@ import java.util.UUID
  * 规则：
  *  - 新增/换图时调用 [compress]：读原图 → 降采样到缩略尺寸 → JPEG 写入 filesDir/images/thumb_*。
  *  - 已是本应用缩略图（thumb_ 前缀且文件存在）不再重复压缩，避免二次损伤。
+ *  - 失败时打状态日志并返回 null，调用方必须提示用户，绝不能把 content:// 临时地址存库。
  */
 object ImageCompressor {
+
+    private const val TAG = "ImageCompressor"
 
     /** 缩略图最长边像素 */
     private const val MAX_DIM = 720
@@ -35,17 +40,29 @@ object ImageCompressor {
 
     /**
      * 把 [sourceUri] 指向的图片压缩成缩略图并写入私有目录。
-     * @return 压缩后的 file:// Uri；压缩失败或源为空返回 null（调用方保留原值）。
+     * @return 压缩后的 file:// Uri；压缩失败返回 null（调用方保留原值并提示用户）。
      */
     fun compress(context: Context, sourceUri: Uri): Uri? {
         return try {
             val resolver = context.contentResolver
 
+            // 修复：Photo Picker 的 content:// 流在部分机型上不支持 mark/reset，
+            // 直接交给 BitmapFactory.decodeStream 会因 reset 失败而静默返回 null，
+            // 导致上层把临时 content:// 存进数据库（备份恢复全部丢图）。
+            // 一次性读成字节数组，后续取尺寸、解码、读 EXIF 都从同一份字节走，彻底绕开流限制。
+            val bytes = resolver.openInputStream(sourceUri)?.use { it.readBytes() } ?: return null
+            if (bytes.isEmpty()) {
+                Log.w(TAG, "compress failed: empty input")
+                return null
+            }
+
             // 1. 先只读尺寸（inJustDecodeBounds 不解码像素，几乎零开销）
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(sourceUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                ?: return null
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                Log.w(TAG, "compress failed: decode bounds")
+                return null
+            }
 
             // 2. 按 2 的幂降采样，让解码内存和像素量立刻降下来（避免大图 OOM）
             var sample = 1
@@ -53,8 +70,10 @@ object ImageCompressor {
                 sample *= 2
             }
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val src = resolver.openInputStream(sourceUri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
-                ?: return null
+            val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: run {
+                Log.w(TAG, "compress failed: decode bitmap")
+                return null
+            }
 
             // 3. 精确缩放到最长边 MAX_DIM（inSampleSize 是 2 的幂，可能压过头，补一次精确缩放）
             val scaled = if (src.width <= MAX_DIM && src.height <= MAX_DIM) {
@@ -68,7 +87,7 @@ object ImageCompressor {
             }
 
             // 4. 校正 EXIF 方向（手机照片竖拍时像素是横的，靠 EXIF 转向；压缩会丢 EXIF，必须先转正）
-            val rotated = applyExifRotation(context, sourceUri, scaled)
+            val rotated = applyExifRotation(bytes, scaled)
             if (rotated !== scaled) scaled.recycle()
 
             // 5. JPEG 写入私有目录（杜绝透明通道变黑底，照片场景 JPEG 最省）
@@ -78,31 +97,33 @@ object ImageCompressor {
             rotated.recycle()
             Uri.fromFile(out)
         } catch (e: Exception) {
+            // 日志只打异常类型，不打 URI、路径或图片内容
+            Log.w(TAG, "compress failed: ${e.javaClass.simpleName}")
             null
         }
     }
 
     /**
      * 异步版压缩：IO 线程解码写盘（大图压缩几十毫秒~上百毫秒，别卡主线程）。
-     * 调用方从协程里 suspend 调用，返回压缩后的 file:// Uri；失败返回 null（调用方保留原值）。
+     * 调用方从协程里 suspend 调用，返回压缩后的 file:// Uri；失败返回 null（调用方提示用户）。
      */
     suspend fun compressAsync(context: Context, sourceUri: Uri): Uri? =
         withContext(Dispatchers.IO) { compress(context, sourceUri) }
 
     /** 读取 EXIF 方向并旋转位图；无方向信息原样返回 */
-    private fun applyExifRotation(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
+    private fun applyExifRotation(bytes: ByteArray, bitmap: Bitmap): Bitmap {
         return try {
-            val rotation = context.contentResolver.openInputStream(uri)?.use { input ->
-                when (ExifInterface(input).getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL
-                )) {
+            val rotation = ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            ).let {
+                when (it) {
                     ExifInterface.ORIENTATION_ROTATE_90 -> 90f
                     ExifInterface.ORIENTATION_ROTATE_180 -> 180f
                     ExifInterface.ORIENTATION_ROTATE_270 -> 270f
                     else -> 0f
                 }
-            } ?: 0f
+            }
             if (rotation == 0f) {
                 bitmap
             } else {
@@ -110,6 +131,7 @@ object ImageCompressor {
                 Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
             }
         } catch (e: Exception) {
+            Log.w(TAG, "exif rotation skipped: ${e.javaClass.simpleName}")
             bitmap
         }
     }
@@ -134,5 +156,17 @@ object ImageCompressor {
         if (uri.scheme != "file") return true
         val path = uri.path ?: return false
         return File(path).exists()
+    }
+
+    /** 该字符串是否为不可迁移的临时/外部图片地址，需要落盘迁移 */
+    fun needsMigration(uri: String?): Boolean {
+        if (uri.isNullOrBlank()) return false
+        return uri.startsWith("content://") || uri.startsWith("http://") || uri.startsWith("https://")
+    }
+
+    /** 迁移单条临时地址：成功返回新的 file:// 字符串，失败返回 null（调用方保留原值） */
+    suspend fun migrateAsync(context: Context, uri: String?): String? {
+        if (!needsMigration(uri)) return null
+        return compressAsync(context, Uri.parse(uri))?.toString()
     }
 }

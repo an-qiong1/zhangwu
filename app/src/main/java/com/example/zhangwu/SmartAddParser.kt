@@ -5,6 +5,13 @@ package com.example.zhangwu
  * {名称、价格、日期、品类}，供资产/心愿添加页预览填表。
  *
  * 纯 Kotlin，不依赖 Android 与 ML Kit，方便单元测试。
+ *
+ * 修复（2026-11-27）：物料签收图把地址当成名称、商品详情页标题提不出来。
+ *  - 新增签收/地址行黑名单（字段标签 + 手机号 + 行政区划/门牌组合），整行剔除；
+ *  - 新增「商品名称/品名/标题：xxx」字段标签直取，优先级最高；
+ *  - 名称评分从「越长越好」改成「中等长度加分、超长降权」，避免地址/长说明胜出；
+ *  - 弱噪声词（包邮/旗舰店/官方/正品）从整行删除改成扣点分，不再误杀正常标题；
+ *  - 靠前的有效行给少量位置加分，贴近「详情页第一行就是标题」的真实排版。
  */
 data class SmartParseResult(
     val name: String = "",
@@ -43,6 +50,26 @@ object SmartAddParser {
     /** 书名号内纯平台名（【京东】【淘宝】…）不算商品标题，跳过 */
     private val PLATFORM_NAMES = listOf("京东", "淘宝", "天猫", "拼多多", "抖音", "闲鱼", "快手", "小红书", "苏宁", "唯品会")
 
+    /** 字段标签直取：「商品名称/商品标题/品名/标题/名称：xxx」 */
+    private val FIELD_LABEL_REGEX = Regex(
+        """(商品名称|商品标题|宝贝标题|品名|标题|名称)\s*[:：]\s*([^\n\r]{2,100})"""
+    )
+
+    /** 签收/地址字段标签：命中即整行剔除（物料签收图的高频噪声） */
+    private val ADDRESS_LABEL_WORDS = listOf(
+        "收货人", "签收人", "收件人", "寄件人", "发件人", "联系电话", "联系方式",
+        "收件地址", "收货地址", "寄件地址", "配送地址", "详细地址", "配送至", "签收"
+    )
+
+    /** 手机号（允许 138-0000-0000 / 138 0000 0000 写法） */
+    private val PHONE_REGEX = Regex("""1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}""")
+
+    /** 行政区划词（省/市/区/县/镇/街道） */
+    private val ADMIN_DIVISION_REGEX = Regex("""(省|市|自治区|区|县|镇|街道)""")
+
+    /** 门牌词（88号 / 3栋 / 2单元 / 501室 / xx路 / xx村） */
+    private val HOUSE_NUMBER_REGEX = Regex("""(\d+号|\d+栋|\d+单元|\d+室|\d+楼|\d+层|路|街|巷|村)""")
+
     /** 型号特征：字母+数字混排（M590 / A3298 / iPhone 16 Pro / 5G） */
     private val ALNUM_MIX_REGEX = Regex("""[A-Za-z]+[0-9]|[0-9]+[A-Za-z]""")
 
@@ -60,7 +87,7 @@ object SmartAddParser {
         "商品详情", "宝贝详情", "订单详情", "详情页", "确认收货", "查看账单"
     )
 
-    /** 弱噪声词：仅当子句很短(≤10字)时才剔除（包邮/旗舰店等可出现在商品标题里） */
+    /** 弱噪声词：仅扣点分，不再整行删除（包邮/旗舰店等可出现在正常商品标题里） */
     private val WEAK_NOISE_WORDS = listOf("包邮", "满减", "保障", "店铺", "旗舰店", "自营", "官方", "正品")
 
     /** 内置品类关键词表：命中后若命中分类名不在现有分类里，则视为未分类（不硬造孤儿分类） */
@@ -117,14 +144,23 @@ object SmartAddParser {
     }
 
     /**
-     * 名称识别（修复：之前整段文字/订单号会被当成名称）：
-     * 1) 分享口令里的书名号标题「…」/【…】优先（纯平台名除外）；
-     * 2) 每行按句读/逗号/多空格拆成子句（整段粘贴的长行自动拆）；
-     * 3) 子句级剔除：口令链接、纯数字单号、价格/日期行、强噪声行、短弱噪声行；
-     * 4) 剩余子句按「长度 + 型号特征 + 品类词」加权评分，取最高者。
+     * 名称识别（2026-11-27 改造）：
+     * 1) 字段标签「商品名称/品名/标题：xxx」直取，优先级最高；
+     * 2) 分享口令里的书名号标题「…」/【…】次之（纯平台名除外）；
+     * 3) 每行按句读/逗号/多空格拆成子句，子句级剔除链接口令、单号、价格日期、
+     *    签收/地址行、强噪声行；
+     * 4) 剩余子句按「中等长度 + 型号特征 + 品类词 + 靠前位置」加权评分，弱噪声只扣分。
      */
     fun findName(lines: List<String>, date: String): String {
-        // 1) 口令行里的书名号标题优先：【…】/「…」（纯平台名如【京东】除外）
+        // 1) 字段标签直取：签收单/详情页明确写「商品名称：」时，冒号后就是名称
+        for (line in lines) {
+            FIELD_LABEL_REGEX.find(line)?.let { m ->
+                val v = m.groupValues[2].trim()
+                if (v.length in 2..100 && !isAddressLine(v) && !hasNoise(v) && !isPriceOrDateLine(v)) return v
+            }
+        }
+
+        // 2) 口令行里的书名号标题优先：【…】/「…」（纯平台名如【京东】除外）
         for (line in lines) {
             QUOTED_TITLE_REGEX.find(line)?.let { m ->
                 val q = m.groupValues[1].trim()
@@ -132,11 +168,12 @@ object SmartAddParser {
             }
         }
 
-        // 2) 拆子句：长行(整段粘贴/OCR 多行并成一行)按句读、逗号、多空格切开
-        val candidates = mutableListOf<String>()
-        for (line in lines) {
+        // 3) 拆子句：长行(整段粘贴/OCR 多行并成一行)按句读、逗号、多空格切开
+        data class Candidate(val text: String, val lineIndex: Int)
+        val candidates = mutableListOf<Candidate>()
+        lines.forEachIndexed { index, line ->
             val t = line.trim()
-            if (t.isEmpty()) continue
+            if (t.isEmpty()) return@forEachIndexed
             val parts = if (t.length > 40) {
                 t.split(Regex("""[。！？；、，,]{1,}| {2,}"""))
             } else {
@@ -144,30 +181,47 @@ object SmartAddParser {
             }
             parts.forEach { p ->
                 val c = p.trim()
-                if (c.length in 2..100) candidates.add(c)
+                if (c.length in 2..100) candidates.add(Candidate(c, index))
             }
         }
         if (candidates.isEmpty()) return ""
 
-        // 3) 子句级清洗
+        // 4) 子句级清洗：新增 isAddressLine 剔除物料签收图的收货地址行
         val clean = candidates.filterNot { c ->
-            URL_ORAL_REGEX.containsMatchIn(c) ||        // 链接/口令
-                PURE_DIGITS_REGEX.containsMatchIn(c) || // 纯数字单号/手机号
-                isPriceOrDateLine(c) ||                 // 价格/日期行
-                hasNoise(c) ||                          // 操作词/交易状态词/单号词
-                (hasWeakNoise(c) && c.length <= 10)     // 短卖点词(包邮/旗舰店…)
+            URL_ORAL_REGEX.containsMatchIn(c.text) ||        // 链接/口令
+                PURE_DIGITS_REGEX.containsMatchIn(c.text) || // 纯数字单号/手机号
+                isPriceOrDateLine(c.text) ||                 // 价格/日期行
+                isAddressLine(c.text) ||                     // 签收/地址行（新增）
+                hasNoise(c.text)                             // 操作词/交易状态词/单号词
         }
         if (clean.isEmpty()) return ""
 
-        // 4) 加权评分：长行 + 型号特征 + 已知品类词 → 得分最高者胜出
-        return clean.maxByOrNull { line ->
-            var score = line.length
-            if (ALNUM_MIX_REGEX.containsMatchIn(line)) score += 20     // 型号款号
-            if (CATEGORY_KEYWORDS.values.any { kws -> kws.any { line.contains(it) } }) score += 15 // 品类词
-            if (line.length > 6) score += line.length / 2               // 长行有信息量
-            if (line.count { it.isDigit() } > 3) score -= 10           // 数字过多(价格/数量)
+        // 5) 加权评分：中等长度加分、超长降权，弱噪声只扣分不整行删
+        return clean.maxByOrNull { c ->
+            val text = c.text
+            val len = text.length
+            var score = when {
+                len in 6..30 -> 15      // 正常商品标题长度，最可能是名称
+                len in 4..5 -> 5
+                len > 40 -> -10         // 超长说明/地址串降权
+                else -> -5
+            }
+            if (ALNUM_MIX_REGEX.containsMatchIn(text)) score += 20            // 型号款号
+            if (CATEGORY_KEYWORDS.values.any { kws -> kws.any { text.contains(it) } }) score += 15 // 品类词
+            if (text.count { it.isDigit() } > 3) score -= 15                   // 数字过多(价格/数量/地址)
+            if (hasWeakNoise(text)) score -= 3                                 // 卖点词轻微扣分
+            if (c.lineIndex <= 2) score += 5                                   // 靠前有效行(详情页标题常在首行)
             score
-        } ?: ""
+        }?.text ?: ""
+    }
+
+    /** 签收/地址行判定：字段标签、手机号、或行政区划+门牌组合 */
+    private fun isAddressLine(line: String): Boolean {
+        if (ADDRESS_LABEL_WORDS.any { line.contains(it) }) return true
+        if (PHONE_REGEX.containsMatchIn(line)) return true
+        val admin = ADMIN_DIVISION_REGEX.findAll(line).count()
+        val house = HOUSE_NUMBER_REGEX.findAll(line).count()
+        return admin >= 1 && house >= 1 && (admin + house) >= 2
     }
 
     /** 子句是否含强噪声词（UI 操作词/交易状态词/单号词） */

@@ -11,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -35,6 +34,7 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.rememberDatePickerState
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 
 /**
  * 编辑心愿页面
@@ -64,11 +64,22 @@ fun EditWishScreen(
     var remark by remember { mutableStateOf(wish.remark) }
     var wishImageUri by remember { mutableStateOf<Uri?>(wish.imageUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }) }
 
-    // 图片选择器
+    // 图片选择器 —— 修复：选图即压缩落盘到私有目录，避免只存 content:// 临时授权导致删原图后变灰
+    val scope = rememberCoroutineScope()
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        wishImageUri = uri
+        if (uri != null) {
+            scope.launch {
+                // 修复：压缩失败绝不回退存 content:// 临时地址，保留原图并提示
+                val compressed = ImageCompressor.compressAsync(context, uri)
+                if (compressed != null) {
+                    wishImageUri = compressed
+                } else {
+                    Toast.makeText(context, "图片处理失败，请重选", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     // 日期选择器状态
@@ -100,25 +111,25 @@ fun EditWishScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("编辑心愿") },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        },
-        content = {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(it)
-                    .padding(16.dp)
-            ) {
+    // 统一：与编辑资产等二级页一致，使用 CommonPageTitle + systemBarsPadding
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding()
+    ) {
+        CommonPageTitle(
+            title = "编辑心愿",
+            showBackButton = true,
+            onBackClick = onBackClick
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+        ) {
                 // 图片上传区域
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -126,13 +137,13 @@ fun EditWishScreen(
                     colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text("心愿图片", style = MaterialTheme.typography.titleMedium)
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Box(
                             modifier = Modifier
                                 .size(120.dp)
@@ -165,7 +176,7 @@ fun EditWishScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // 心愿名称
                 OutlinedTextField(
@@ -175,7 +186,7 @@ fun EditWishScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // 目标价格
                 OutlinedTextField(
@@ -186,7 +197,7 @@ fun EditWishScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // 目标日期
                 OutlinedTextField(
@@ -206,7 +217,7 @@ fun EditWishScreen(
                         }
                     }
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // 备注
                 OutlinedTextField(
@@ -217,7 +228,7 @@ fun EditWishScreen(
                     shape = RoundedCornerShape(12.dp),
                     maxLines = 3
                 )
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 // 标记已购买按钮（仅未购买时显示）
                 if (!wish.isPurchased) {
@@ -301,6 +312,5 @@ fun EditWishScreen(
                     )
                 }
             }
-        }
-    )
+    }
 }

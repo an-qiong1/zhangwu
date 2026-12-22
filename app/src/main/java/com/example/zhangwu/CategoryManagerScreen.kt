@@ -4,7 +4,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -51,17 +49,23 @@ fun CategoryManagerScreen(
     // 添加分类弹窗
     var showAddDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
+    // 新增：待删除分类（null 表示不显示确认弹窗），防止误触直接删除
+    var categoryToDelete by remember { mutableStateOf<String?>(null) }
 
     // 拖拽排序状态
     val lazyListState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(
         lazyListState = lazyListState,
         onMove = { from, to ->
-            // 修复：使用ViewModel的reorderCategories方法进行排序
-            val newOrder = categoryList.toMutableList().apply {
-                add(to.index, removeAt(from.index))
+            // 改造：按稳定 key（分类名）找位置再移动，不再依赖会被重建的下标
+            val fromIndex = categoryList.indexOf(from.key)
+            val toIndex = categoryList.indexOf(to.key)
+            if (fromIndex != -1 && toIndex != -1) {
+                val newOrder = categoryList.toMutableList().apply {
+                    add(toIndex, removeAt(fromIndex))
+                }
+                categoryViewModel.reorderCategories(newOrder)
             }
-            categoryViewModel.reorderCategories(newOrder)
         }
     )
 
@@ -107,30 +111,28 @@ fun CategoryManagerScreen(
                 text = "长按拖拽排序，默认分类不可删除",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 12.dp)
+                modifier = Modifier.padding(bottom = 8.dp)
             )
 
             // 分类列表（支持拖拽排序）
             LazyColumn(
                 state = lazyListState,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
-                itemsIndexed(categoryList, key = { index, category -> "$index-$category" }) { index, category ->
+                items(categoryList, key = { it }) { category ->
                     val isDefaultCategory = categoryViewModel.isDefaultCategory(category)
                     ReorderableItem(
                         state = reorderableState,
-                        key = "$index-$category"
-                    ) { isDragging ->
+                        key = category
+                    ) { _ ->
                         // 分类项卡片
                             Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    // 修复：去掉 animateItem() 和拖拽 scale/shadow 动画（列表滑动时都是每帧负担，极致轻量）
-                                    .shadow(if (isDragging) 6.dp else 2.dp, RoundedCornerShape(12.dp)), // 拖拽中略提亮阴影，其余保持不变
-                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                // 统一：展示卡 20dp 圆角 + 4dp 阴影，去掉描边与 .shadow() 双写
+                                shape = MaterialTheme.shapes.large,
                                 colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface),
-                                border = CardDefaults.outlinedCardBorder()
+                                elevation = CardDefaults.cardElevation(4.dp)
                             ) {
                             Row(
                                 modifier = Modifier
@@ -181,7 +183,8 @@ fun CategoryManagerScreen(
                                 // 删除按钮（仅自定义分类显示，默认分类使用Spacer占位）
                                 if (!isDefaultCategory) {
                                     IconButton(
-                                        onClick = { deleteCategory(category) },
+                                        // 改造：先弹确认框，不再一点即删
+                                        onClick = { categoryToDelete = category },
                                         modifier = Modifier.size(32.dp)
                                     ) {
                                         Icon(
@@ -218,16 +221,44 @@ fun CategoryManagerScreen(
             }
         }
 
+        // 新增：删除分类二次确认弹窗（危险操作，防误触）
+        categoryToDelete?.let { category ->
+            AlertDialog(
+                onDismissRequest = { categoryToDelete = null },
+                icon = {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                },
+                title = { Text("删除分类") },
+                text = { Text("确定要删除分类「$category」吗？\n资产不会被删除，但会保留原分类名称。") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            deleteCategory(category)
+                            categoryToDelete = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) { Text("删除") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { categoryToDelete = null }) { Text("取消") }
+                }
+            )
+        }
+
         // 添加分类弹窗
         if (showAddDialog) {
             Dialog(onDismissRequest = { showAddDialog = false }) {
                 Card(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
                             text = "添加新分类",

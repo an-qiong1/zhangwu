@@ -86,7 +86,13 @@ fun EditAssetScreen(
         // 修复：选图即压缩成缩略图再预览（大图不在内存里撑，保存时不再压）；压缩在后台线程做，不卡界面
         if (uri != null) {
             scope.launch {
-                assetImageUri = ImageCompressor.compressAsync(context, uri) ?: uri
+                // 修复：压缩失败绝不回退存 content:// 临时地址，保留原图并提示
+                val compressed = ImageCompressor.compressAsync(context, uri)
+                if (compressed != null) {
+                    assetImageUri = compressed
+                } else {
+                    Toast.makeText(context, "图片处理失败，请重选", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -136,7 +142,7 @@ fun EditAssetScreen(
                 .weight(1f)
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. 图片上传区域
             Card(
@@ -147,11 +153,11 @@ fun EditAssetScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
+                        .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text("资产图片", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
                             .size(120.dp)
@@ -217,7 +223,7 @@ fun EditAssetScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp)
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             // 4. 品类选择
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text("品类选择", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -240,7 +246,7 @@ fun EditAssetScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             // 新增：标签管理
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -273,7 +279,7 @@ fun EditAssetScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             // 5. 购买时间
             OutlinedTextField(
                 value = purchaseDate,
@@ -296,6 +302,7 @@ fun EditAssetScreen(
             // 6. 资产状态选择
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -314,6 +321,7 @@ fun EditAssetScreen(
             // 新增：总览统计开关
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
             ) {
                 Row(
@@ -343,6 +351,7 @@ fun EditAssetScreen(
             if (assetStatus != "服役中") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
                 ) {
                     Column(
@@ -392,7 +401,7 @@ fun EditAssetScreen(
                 maxLines = 5,
                 shape = RoundedCornerShape(12.dp)
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
         // 9. 操作按钮
         Column(
@@ -411,7 +420,7 @@ fun EditAssetScreen(
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                shape = MaterialTheme.shapes.medium
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Default.Delete, contentDescription = "删除")
                 Spacer(modifier = Modifier.width(8.dp))
@@ -421,7 +430,7 @@ fun EditAssetScreen(
             Button(
                 onClick = { saveAsset() },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = MaterialTheme.shapes.medium
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Text("保存修改", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
@@ -483,7 +492,7 @@ fun EditAssetScreen(
                     .fillMaxWidth()
                     .padding(16.dp)
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // 弹窗标题
                 Text(
@@ -498,7 +507,7 @@ fun EditAssetScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { 
                                 selectedCategory = category
                                 showCategoryDialog = false
@@ -530,7 +539,7 @@ fun EditAssetScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    shape = MaterialTheme.shapes.medium
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("取消", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
@@ -549,7 +558,7 @@ fun EditAssetScreen(
                     .fillMaxWidth()
                     .padding(16.dp)
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // 弹窗标题
                 Text(
@@ -620,7 +629,7 @@ fun EditAssetScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    shape = MaterialTheme.shapes.medium
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("确定", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }

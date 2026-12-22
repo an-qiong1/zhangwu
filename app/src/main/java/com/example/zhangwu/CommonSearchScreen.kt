@@ -19,12 +19,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
+import kotlinx.coroutines.delay
 import com.example.zhangwu.model.Asset
 import com.example.zhangwu.model.WishItem
 import com.example.zhangwu.ui.theme.ZhangwuTheme
@@ -42,22 +42,32 @@ import androidx.compose.foundation.isSystemInDarkTheme
 @Composable
 fun <T> CommonSearchScreen(
     title: String,
-    searchHint: String = "名称、分类、标签、备注、状态等",
+    searchHint: String = "名称、分类、标签、备注",
     originalList: List<T>,
+    itemKey: (T) -> Any,
     itemContent: @Composable (T) -> Unit,
     filterRule: (T, String) -> Boolean,
     onBackClick: () -> Unit
 ) {
-    val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
 
-    // 搜索文本状态
+    // 搜索文本状态（输入框即时显示，不卡键盘）
     var searchText by remember { mutableStateOf(TextFieldValue("")) }
-    // 搜索结果过滤
-    val filteredList = remember(originalList, searchText.text) {
-        if (searchText.text.isBlank()) emptyList()
-        else originalList.filter { filterRule(it, searchText.text) }
+    // 新增：输入防抖，停止输入 300ms 后才真正过滤列表，避免每敲一个字都全量重算
+    var debouncedQuery by remember { mutableStateOf("") }
+    LaunchedEffect(searchText.text) {
+        if (searchText.text.isBlank()) {
+            debouncedQuery = ""
+        } else {
+            delay(300)
+            debouncedQuery = searchText.text
+        }
+    }
+    // 搜索结果过滤（用防抖后的关键词）
+    val filteredList = remember(originalList, debouncedQuery) {
+        if (debouncedQuery.isBlank()) emptyList()
+        else originalList.filter { filterRule(it, debouncedQuery) }
     }
 
     // 页面加载完成自动聚焦搜索框，弹出键盘
@@ -79,14 +89,14 @@ fun <T> CommonSearchScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 // 改造：大圆角搜索框容器，取消按钮嵌入内部
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(60.dp) // 修复：增加高度，确保「取消」文字完全显示
-                        .clip(RoundedCornerShape(16.dp)) // 修复：使用16dp圆角，符合MD3搜索栏规范
+                        .height(52.dp) // 统一：输入类控件 12dp 圆角、52dp 高，与表单页一致
+                        .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant) // 修复：统一使用surfaceVariant背景，与页面背景形成清晰区分
                         .clickable { focusRequester.requestFocus() },
                     contentAlignment = Alignment.Center
@@ -181,53 +191,29 @@ fun <T> CommonSearchScreen(
 
             // 改造：搜索结果区域（保持原有逻辑）
             when {
-                // 改造：无搜索结果状态
-                searchText.text.isNotBlank() && filteredList.isEmpty() -> {
+                // 改造：无搜索结果状态（防抖完成后才判空，避免打字中途闪一下“未找到”）
+                debouncedQuery.isNotBlank() && filteredList.isEmpty() -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                Icons.Default.SearchOff,
-                                contentDescription = null,
-                                modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.outline
-                            )
-                            Text(
-                                text = "未找到「${searchText.text}」相关内容",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 16.dp)
-                            )
-                        }
+                        CommonEmptyState(
+                            icon = Icons.Default.SearchOff,
+                            text = "未找到「${debouncedQuery}」相关内容"
+                        )
                     }
                 }
 
-                // 改造：有搜索结果（资产用网格布局）
-                filteredList.isNotEmpty() && filteredList.first() is Asset -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        items(filteredList) { item ->
-                            itemContent(item)
-                        }
-                    }
-                }
-
-                // 改造：心愿单用列表布局
+                // 修复：资产和心愿统一用单列（itemContent 是整宽横排 ItemCard，双列会把文字挤成窄列竖排）
                 filteredList.isNotEmpty() -> {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(1),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(filteredList) { item ->
+                        // 改造：用数据 id 做稳定 key，搜索结果变化时不重建整个列表
+                        items(filteredList, key = { itemKey(it) }) { item ->
                             itemContent(item)
                         }
                     }
@@ -239,26 +225,10 @@ fun <T> CommonSearchScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = null,
-                                modifier = Modifier.size(80.dp),
-                                tint = MaterialTheme.colorScheme.surfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = "输入关键词开始搜索",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "支持搜索名称、分类、标签、备注、状态等",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                        }
+                        CommonEmptyState(
+                            icon = Icons.Default.Search,
+                            text = "输入关键词开始搜索\n支持名称、分类、标签、备注"
+                        )
                     }
                 }
             }
@@ -278,6 +248,7 @@ fun AssetSearchPreview() {
         CommonSearchScreen(
             title = "搜索资产",
             originalList = sampleAssets,
+            itemKey = { it.id },
             itemContent = { 
                 ItemCard(
                     asset = it, 
@@ -301,6 +272,7 @@ fun WishlistSearchPreview() {
         CommonSearchScreen(
             title = "搜索心愿单",
             originalList = sampleWishlist,
+            itemKey = { it.id },
             itemContent = { WishCard(wish = it, onClick = {}) },
             filterRule = { item, query -> item.name.contains(query, ignoreCase = true) },
             onBackClick = {}

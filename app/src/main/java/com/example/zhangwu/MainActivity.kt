@@ -19,7 +19,6 @@ import androidx.core.view.WindowCompat
 import androidx.compose.runtime.*
 import androidx.compose.foundation.isSystemInDarkTheme
 import com.example.zhangwu.ui.theme.ZhangwuTheme
-import com.example.zhangwu.LocalThemeState
 import com.example.zhangwu.viewmodel.ThemeViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.activity.OnBackPressedDispatcher
@@ -33,6 +32,8 @@ import androidx.lifecycle.LifecycleObserver
 import androidx.lifecycle.OnLifecycleEvent
 import androidx.lifecycle.lifecycleScope
 import com.example.zhangwu.webdav.AutoSyncHelper
+import com.example.zhangwu.viewmodel.AssetViewModel
+import com.example.zhangwu.viewmodel.WishViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -81,40 +82,50 @@ class MainActivity : ComponentActivity() {
         // 初始化自动同步助手
         autoSyncHelper = AutoSyncHelper(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLifecycleObserver)
+        // 修复：启动时尝试把历史 content:// 临时地址的图片落盘迁移，读不到原图的保持原样
+        lifecycleScope.launch {
+            ViewModelProvider(this@MainActivity)[AssetViewModel::class.java].repairLegacyImages()
+            ViewModelProvider(this@MainActivity)[WishViewModel::class.java].repairLegacyImages()
+        }
         setContent {
             // 修复：使用ViewModelProvider创建ThemeViewModel实例
             val themeViewModel: ThemeViewModel = viewModel()
             val themeMode by themeViewModel.themeMode.collectAsState()
-            // 根据ThemeMode计算是否启用深色主题
-            val darkTheme = themeViewModel.isDarkTheme(isSystemInDarkTheme())
-
-            // 修复：使用viewmodel中的ThemeMode枚举
-            val localThemeMode = remember {
-                mutableStateOf(themeMode)
+            // 修复：darkTheme 直接依赖 collectAsState 订阅的 themeMode，确保切换主题时必然触发重组，
+            // 让全树 colorScheme 消费者同步换色（原 isDarkTheme() 读 ViewModel 私有属性，Compose 追踪不到，
+            // 部分卡片要等下次重组才换色 = 用户看到的"部分卡片变色延迟"）
+            val darkTheme = when (themeMode) {
+                ThemeViewModel.ThemeMode.FOLLOW_SYSTEM -> isSystemInDarkTheme()
+                ThemeViewModel.ThemeMode.LIGHT -> false
+                ThemeViewModel.ThemeMode.DARK -> true
             }
 
-            // 修复：监听ThemeViewModel状态变化，更新本地ThemeMode
-            LaunchedEffect(themeMode) {
-                localThemeMode.value = themeMode
-            }
+            // 修复：删除 localThemeMode + LaunchedEffect 中转（死代码，无人读取），
+            // 主题状态统一走 themeViewModel.themeMode 单一数据源，消除多路径同步带来的换色延迟
 
             // 修复：添加子页面状态管理，用于处理系统返回键
             val isSubScreenVisible = rememberSaveable { mutableStateOf(false) }
             val backPressedDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
             val backPressedDispatcher = backPressedDispatcherOwner?.onBackPressedDispatcher
 
-            CompositionLocalProvider(LocalThemeState provides localThemeMode, LocalSubScreenState provides isSubScreenVisible) {
+            CompositionLocalProvider(LocalSubScreenState provides isSubScreenVisible) {
                 ZhangwuTheme(darkTheme = darkTheme) {
                     // 根据主题适配状态栏和导航栏文字颜色
                     val view = LocalView.current
                     val colorScheme = MaterialTheme.colorScheme
-                    DisposableEffect(Unit) {
+                    // 修复：系统栏图标明暗适配（上次判断写反了：isAppearanceLightStatusBars=true 的含义是
+                    // "背景是浅色、请用深色图标"，原代码在深色背景上设了 true，导致深色主题出现深色图标看不清、
+                    // 浅色主题反而是白图标。现在按页面真实底色判断：
+                    //   底色偏亮（浅色主题）→ 深色图标；底色偏暗（深色主题）→ 浅色图标。
+                    // 取 background 而不是 surface：状态栏区域露出来的是页面底色，不是卡片色。
+                    DisposableEffect(darkTheme, colorScheme) {
                         val window = (view.context as ComponentActivity).window
                         val windowInsetsController = WindowCompat.getInsetsController(window, view)
-                        // 根据背景颜色亮度决定状态栏和导航栏图标颜色
-                        val useLightIcons = colorScheme.surface.luminance() < 0.5f
-                        windowInsetsController.isAppearanceLightStatusBars = useLightIcons
-                        windowInsetsController.isAppearanceLightNavigationBars = useLightIcons
+                        val darkIcons = colorScheme.background.luminance() > 0.5f
+                        windowInsetsController.isAppearanceLightStatusBars = darkIcons
+                        windowInsetsController.isAppearanceLightNavigationBars = darkIcons
+                        // 兜底：部分机型切主题后会重新下发系统默认外观，强制刷新一次当前窗口
+                        window.decorView.requestApplyInsets()
 
                         onDispose {}
                     }
@@ -151,6 +162,4 @@ class MainActivity : ComponentActivity() {
 val LocalSubScreenState = compositionLocalOf<MutableState<Boolean>> {
     error("SubScreenState未初始化")
 }
-
-
 

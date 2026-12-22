@@ -1,26 +1,29 @@
 package com.example.zhangwu.webdav
 
 import android.content.Context
+import com.example.zhangwu.BackupArchive
 import com.example.zhangwu.BackupData
 import com.example.zhangwu.model.Asset
 import com.example.zhangwu.model.WishItem
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
  * WebDAV 同步管理器：负责把备份数据上传到坚果云 / 从坚果云下载恢复
- * 复用 [BackupData] 格式，远程文件名固定为 zhangwu_backup.json
+ * 改造：改用自包含 zip（backup.json + images/），远程文件名 zhangwu_backup.zip
  */
 class WebDavSyncManager(private val context: Context) {
     private val configRepo = WebDavConfigRepository(context)
-    private val gson = Gson()
-    private val remoteFileName = "zhangwu_backup.json"
+    // 改造：改用全局 Gson 单例，避免每个同步管理器实例各建一份
+    private val gson = com.example.zhangwu.GsonProvider.gson
+    private val remoteFileName = "zhangwu_backup.zip"
+    // 兼容旧云端纯 JSON 备份
+    private val legacyRemoteFileName = "zhangwu_backup.json"
 
     /** 获取当前配置（一次性读取） */
     suspend fun getConfig(): WebDavConfig = configRepo.configFlow.first()
@@ -61,8 +64,10 @@ class WebDavSyncManager(private val context: Context) {
             categories = categories,
             backupTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())
         )
-        val json = gson.toJson(backupData)
-        val result = WebDavClient(config).upload(remoteFileName, json.toByteArray())
+        // 改造：打包成自包含 zip（含 images/ 图片）
+        val imagesDir = File(context.filesDir, "images")
+        val zipBytes = BackupArchive.pack(backupData, imagesDir, gson)
+        val result = WebDavClient(config).upload(remoteFileName, zipBytes)
         if (result is WebDavResult.Success) {
             configRepo.updateLastSyncTime(backupData.backupTime)
         }
@@ -78,17 +83,22 @@ class WebDavSyncManager(private val context: Context) {
         if (!config.isConfigured) {
             return@withContext WebDavResult.Error("请先填写账号和密码")
         }
-        when (val r = WebDavClient(config).download(remoteFileName)) {
+        val client = WebDavClient(config)
+        // 改造：优先下载自包含 zip 并解包图片；404 则回退旧纯 JSON 备份
+        when (val r = client.download(remoteFileName)) {
+            is WebDavResult.Success -> return@withContext try {
+                val imagesDir = File(context.filesDir, "images")
+                WebDavResult.Success(BackupArchive.unpack(r.data, imagesDir, gson))
+            } catch (e: Exception) {
+                WebDavResult.Error("解析备份失败: ${e.message}")
+            }
+            is WebDavResult.Error -> { /* 继续回退旧格式 */ }
+        }
+        when (val r = client.download(legacyRemoteFileName)) {
             is WebDavResult.Error -> r
             is WebDavResult.Success -> try {
-                val json = String(r.data, Charsets.UTF_8)
-                val type = object : TypeToken<BackupData>() {}.type
-                val backupData = gson.fromJson<BackupData>(json, type)
-                if (backupData == null) {
-                    WebDavResult.Error("备份文件解析失败")
-                } else {
-                    WebDavResult.Success(backupData)
-                }
+                val imagesDir = File(context.filesDir, "images")
+                WebDavResult.Success(BackupArchive.unpack(r.data, imagesDir, gson))
             } catch (e: Exception) {
                 WebDavResult.Error("解析备份失败: ${e.message}")
             }

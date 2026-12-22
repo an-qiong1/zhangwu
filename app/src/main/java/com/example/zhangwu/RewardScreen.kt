@@ -11,10 +11,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,7 +24,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -143,8 +142,9 @@ fun RewardScreen(
                 Text(
                     text = "感谢您的支持～扫码打赏鼓励一下",
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 24.dp)
+                    modifier = Modifier.padding(bottom = 12.dp)
                 )
 
                 // 微信收款码卡片（统一内边距和圆角）
@@ -164,24 +164,36 @@ fun RewardScreen(
                 RewardCard(
                     title = "支付宝支付",
                     resId = alipayQrRes,
-                    bgColor = androidx.compose.ui.graphics.Color(0xFF1677FF), // 支付宝蓝
-                    textColor = androidx.compose.ui.graphics.Color.White,
+                    // 统一：颜色走主题色板，不再硬编码支付宝蓝
+                    bgColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    textColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     onQrClick = {
                         isWechatQr = false
                         showBigQr = true
                     },
                     onDownloadClick = { saveQrToGallery(alipayQrRes, false) },
-                    modifier = Modifier.padding(top = 16.dp)
+                    modifier = Modifier.padding(top = 12.dp)
                 )
 
-                // 权限提示（Android 13+）
-                Text(
-                    text = "⚠️ Android 13+需授予相册写入权限才能保存图片",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 24.dp),
-                    textAlign = TextAlign.Center
-                )
+                // 权限提示（Android 13+，图标 + 纯文字，不用 emoji）
+                Row(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Android 13+需授予相册写入权限才能保存图片",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
 
@@ -194,11 +206,11 @@ fun RewardScreen(
                 }
             ) {
                 Card(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier
                         .fillMaxWidth(0.95f) // 优化弹窗宽度
                         .fillMaxHeight(0.85f), // 优化弹窗高度
-                    elevation = CardDefaults.cardElevation(8.dp) // 统一阴影
+                    elevation = CardDefaults.cardElevation(4.dp) // 与展示卡统一阴影档位
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
@@ -209,7 +221,7 @@ fun RewardScreen(
                             text = if (isWechatQr) "微信收款码" else "支付宝收款码",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(20.dp)
+                            modifier = Modifier.padding(16.dp)
                         )
 
                         // 放大的收款码（优化缩放和内边距）
@@ -218,7 +230,7 @@ fun RewardScreen(
                             contentDescription = "收款码",
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
                             contentScale = ContentScale.Fit
                         )
 
@@ -234,7 +246,7 @@ fun RewardScreen(
                             },
                             enabled = !isSaving, // 保存中禁用按钮
                             modifier = Modifier
-                                .padding(20.dp)
+                                .padding(16.dp)
                                 .size(52.dp) // 增大点击区域
                                 .clip(CircleShape)
                                 .background(
@@ -271,10 +283,10 @@ fun RewardCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp)), // 和其他页面统一圆角
-        elevation = CardDefaults.cardElevation(4.dp) // 统一阴影
+        modifier = modifier.fillMaxWidth(),
+        // 与其他展示卡统一 20dp 圆角 + 4dp 阴影
+        shape = MaterialTheme.shapes.large,
+        elevation = CardDefaults.cardElevation(4.dp)
     ) {
         Column(
             modifier = Modifier
@@ -285,7 +297,7 @@ fun RewardCard(
             // 支付方式标题（优化内边距）
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = textColor,
                 modifier = Modifier.padding(16.dp)
@@ -298,7 +310,7 @@ fun RewardCard(
                     .aspectRatio(1f) // 保持1:1比例
                     .background(androidx.compose.ui.graphics.Color.White)
                     .clickable { onQrClick() }
-                    .padding(20.dp) // 增大内边距，优化显示
+                    .padding(16.dp)
             ) {
                 Image(
                     painter = painterResource(id = resId),

@@ -49,26 +49,28 @@ private val DarkColorScheme = darkColorScheme(
     onPrimary = Color(0xFF001A4D),
     primaryContainer = Color(0xFF002F66),
     onPrimaryContainer = Color(0xFFE6F0FF),
-    secondary = Color(0xC28DA0), // 辅色：深粉
+    secondary = Color(0xFFC28DA0), // 辅色：深粉
     onSecondary = Color(0xFFF8D5E3),
-    secondaryContainer = Color(0x4A2135),
+    secondaryContainer = Color(0xFF4A2135),
     onSecondaryContainer = Color(0xFFF8D5E3),
-    tertiary = Color(0xA58BBE), // 第三色：深紫
+    tertiary = Color(0xFFA58BBE), // 第三色：深紫
     onTertiary = Color(0xFFD8C4E6),
-    tertiaryContainer = Color(0x3E2A50),
+    tertiaryContainer = Color(0xFF3E2A50),
     onTertiaryContainer = Color(0xFFD8C4E6),
     error = Color(0xFFF2B8B5),
     onError = Color(0xFF601410),
-    errorContainer = Color(0x8C1D18),
+    errorContainer = Color(0xFF8C1D18),
     onErrorContainer = Color(0xFFF9DEDC),
     background = Color(0xFF1E1E1E), // 背景：深灰
     onBackground = Color(0xFFFFFFFF),
     surface = Color(0xFF2A2A2A), // 卡片：深灰
     onSurface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0x3A3A3A),
-    onSurfaceVariant = Color(0xE0E0E0),
-    outline = Color(0x3A3A3A),
-    outlineVariant = Color(0x4D4D4D)
+    // 修复：深色色值原先只写 6 位（如 0x3A3A3A），Compose 按 ARGB 解析时 alpha=00 全透明，
+    // 导致底栏/分割线/次要文字在深色下"消失"。统一补 0xFF 前缀变为不透明。
+    surfaceVariant = Color(0xFF3A3A3A),
+    onSurfaceVariant = Color(0xFFE0E0E0),
+    outline = Color(0xFF3A3A3A),
+    outlineVariant = Color(0xFF4D4D4D)
 )
 
 // 风格改造：重新定义形状，使用大圆角
@@ -83,8 +85,9 @@ private val Shapes = Shapes(
 @Composable
 fun ZhangwuTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true, // 启用动态颜色，使用Material You
+    // 修复：关闭 Material You 动态取色——切换主题时系统要重新生成整套色板并做渐变过渡，
+    // 导致部分卡片变色延迟；改用项目自带静态色板，切换即时生效，也让马卡龙配色真正起作用
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {

@@ -43,16 +43,17 @@ val DarkTertiaryContainer = Color(0xFF4A3757)
 val DarkOnTertiaryContainer = Color(0xFFF3E7F8)
 val DarkError = Color(0xFFF2B8B5)
 val DarkOnError = Color(0xFF601410)
-val DarkErrorContainer = Color(0x8C1D18)
+val DarkErrorContainer = Color(0xFF8C1D18)
 val DarkOnErrorContainer = Color(0xFFF9DEDC)
 val DarkBackground = Color(0xFF121212) // 页面背景色
 val DarkOnBackground = Color(0xFFFFFFFF) // 一级文字色
 val DarkSurface = Color(0xFF2A2A2A) // 卡片/模块背景色
 val DarkOnSurface = Color(0xFFFFFFFF) // 一级文字色
-val DarkSurfaceVariant = Color(0x3A3A3A) // 未选中态按钮背景
-val DarkOnSurfaceVariant = Color(0xE0E0E0) // 未选中态文字
-val DarkOutline = Color(0x3A3A3A) // 边框/分割线色
-val DarkOutlineVariant = Color(0x4D4D4D)
+// 修复：以下深色常量原为 6 位十六进制，alpha=00 全透明；统一补 0xFF 前缀。
+val DarkSurfaceVariant = Color(0xFF3A3A3A) // 未选中态按钮背景
+val DarkOnSurfaceVariant = Color(0xFFE0E0E0) // 未选中态文字
+val DarkOutline = Color(0xFF3A3A3A) // 边框/分割线色
+val DarkOutlineVariant = Color(0xFF4D4D4D)
 
 // 状态色
 val StatusActiveLight = Color(0xFF165DFF) // 服役中/进行中 - 浅色

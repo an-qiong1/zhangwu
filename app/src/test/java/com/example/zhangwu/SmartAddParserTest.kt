@@ -155,4 +155,71 @@ class SmartAddParserTest {
         assertTrue("名称应含充电器", result.name.contains("充电器"))
         assertTrue("名称不应只是卖点词", result.name.length > 6)
     }
+
+    // ===== 2026-11-27 修复回归：物料签收图地址误判 / 详情页标题提取 =====
+
+    @Test
+    fun `物料签收图不把地址当名称`() {
+        // 用户反馈：导入物料签收界面图片，名称识别成了地址
+        val text = """
+            物料签收单
+            签收人：张三 13800138000
+            收货地址：福建省泉州市鲤城区中山北路88号3栋501室
+            商品名称：得力A4复印纸 70g 500张/包
+            到手价 ¥25.90
+            2026年11月26日
+        """.trimIndent()
+        val result = SmartAddParser.parse(text, listOf("全部", "文娱数码"))
+
+        assertEquals("得力A4复印纸 70g 500张/包", result.name)
+        assertEquals(25.9, result.price!!, 0.001)
+        assertEquals("2026-11-26", result.date)
+    }
+
+    @Test
+    fun `纯地址行不带标签时也剔除`() {
+        val text = """
+            福建省泉州市鲤城区中山北路88号
+            得力A4复印纸 70g
+            ¥25
+        """.trimIndent()
+        val result = SmartAddParser.parse(text, listOf("文娱数码"))
+
+        assertEquals("得力A4复印纸 70g", result.name)
+    }
+
+    @Test
+    fun `商品详情页无书名号标题可提取`() {
+        // 用户反馈：商品详情页的标题提不出来名称
+        val text = """
+            商品详情
+            罗技M590无线蓝牙双模鼠标 静音办公 人体工学
+            到手价 ¥129.00
+            月销2万+
+        """.trimIndent()
+        val result = SmartAddParser.parse(text, listOf("全部", "文娱数码"))
+
+        assertTrue("名称应含商品标题", result.name.contains("罗技M590"))
+        assertEquals(129.0, result.price!!, 0.001)
+    }
+
+    @Test
+    fun `字段标签直取品名`() {
+        val result = SmartAddParser.parse("品名：小米充电宝20000毫安", listOf("文娱数码"))
+        assertEquals("小米充电宝20000毫安", result.name)
+    }
+
+    @Test
+    fun `签收图手机号行不当名称`() {
+        // 用户反馈：签收图里手机号/收货人被当成名称
+        val text = """
+            收货人 李四 13900139000
+            小米充电宝20000毫安 快充
+            券后价 89元
+        """.trimIndent()
+        val result = SmartAddParser.parse(text, listOf("文娱数码"))
+
+        assertTrue("名称应含商品", result.name.contains("小米充电宝"))
+        assertTrue("名称不应含手机号", !result.name.contains("139"))
+    }
 }

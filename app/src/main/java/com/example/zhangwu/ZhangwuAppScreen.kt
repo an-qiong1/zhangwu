@@ -1,19 +1,27 @@
 package com.example.zhangwu
 
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -25,6 +33,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.SwapVert
@@ -48,7 +58,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -77,6 +90,7 @@ import com.example.zhangwu.viewmodel.ThemeViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.activity.compose.BackHandler
 import com.example.zhangwu.LocalSubScreenState
+import kotlin.math.abs
 
 // ===================== 排序类型枚举 =====================
 enum class AssetSortType(val displayName: String) {
@@ -101,6 +115,14 @@ enum class SubScreenType {
     SEARCH_ASSET,
     SEARCH_WISHLIST
 }
+
+// 页面转场规格：右侧滑入、左侧滑出，200ms 缓动（页面级动画，不挂在列表滑动路径上）
+private val SubScreenTransitionSpec = tween<IntOffset>(200, easing = FastOutSlowInEasing)
+
+// 三个一级页统一转场节奏：相邻页横移 / 跨页淡入淡出共用一套时长与缓动，避免一快一慢的割裂感
+private const val PageSlideMs = 280
+private const val PageFadeOutMs = 110
+private const val PageFadeInMs = 150
 
 @Composable
 fun ZhangwuAppScreen(
@@ -128,7 +150,7 @@ fun HorizontalScrollableCategoryBar(
         modifier = Modifier
             .horizontalScroll(rememberScrollState())
             .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         categories.forEach { category ->
             val isSelected = selectedCategory == category
@@ -288,7 +310,7 @@ fun ItemCard(
                 }
 
                 // ========== 右侧：文字信息区 ==========
-                Spacer(modifier = Modifier.width(16.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                 Column(
                     modifier = Modifier.weight(1f)
                 ) {
@@ -403,7 +425,44 @@ fun ZhangwuAppScreenContent(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("资产", "心愿单", "设置")
-    val icons = listOf(Icons.AutoMirrored.Filled.List, Icons.Default.Favorite, Icons.Default.Settings)
+    // 改造：资产页图标从"三横线列表图标"（缩到小尺寸显扁）换成方正的口袋/库存图形
+    val icons = listOf(Icons.Filled.Inventory2, Icons.Default.Favorite, Icons.Default.Settings)
+
+    // 新增：三个一级页面装进横向分页器，支持手指左右滑动切换
+    val pagerState = rememberPagerState(initialPage = 0) { tabs.size }
+    // 统一转场方案：相邻页横移 280ms；跨页（资产↔设置）不横穿中间页，淡出 110ms + 淡入 150ms
+    val pageAlpha = remember { Animatable(1f) }
+    LaunchedEffect(selectedTab) {
+        val target = selectedTab
+        val from = pagerState.currentPage
+        if (from == target) {
+            if (pageAlpha.value != 1f) {
+                pageAlpha.animateTo(1f, tween(PageFadeInMs, easing = FastOutSlowInEasing))
+            }
+            return@LaunchedEffect
+        }
+        if (abs(target - from) <= 1) {
+            // 相邻页：跟手横移，和手指滑动同一套节奏
+            if (pageAlpha.value != 1f) pageAlpha.snapTo(1f)
+            pagerState.animateScrollToPage(
+                page = target,
+                animationSpec = tween(PageSlideMs, easing = FastOutSlowInEasing)
+            )
+        } else {
+            // 跨页：先淡出，再直接定位到目标页，最后淡入，避免中间页从眼前飞过
+            pageAlpha.animateTo(0f, tween(PageFadeOutMs, easing = FastOutSlowInEasing))
+            pagerState.scrollToPage(target)
+            pageAlpha.animateTo(1f, tween(PageFadeInMs, easing = FastOutSlowInEasing))
+        }
+    }
+    // 滑页 → 回写 tab 选中态（用 settledPage，滑动过程中不来回闪）
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (selectedTab != page) {
+                selectedTab = page
+            }
+        }
+    }
 
     // ===================== 页面状态管理 =====================
     var currentSubScreen by remember { mutableStateOf<SubScreenType?>(null) }
@@ -654,64 +713,57 @@ fun ZhangwuAppScreenContent(
         }
     }
 
-    // 胶囊悬浮式导航栏组件
+    // 改造：底部导航从 MD3 NavigationBar 换成悬浮椭圆胶囊
+    // - 左右各留 16dp 基本顶满，高 72dp、圆角 36dp，两端正好半圆
+    // - 去掉整条底栏背景和投影，只让胶囊本身浮在内容之上，内容可以从胶囊后面滑过
     @Composable
     fun TabBar() {
         // 只在一级页面显示Tab栏
-        if (currentSubScreen == null) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
-                    .shadow(8.dp, RoundedCornerShape(28.dp), false),
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isSystemInDarkTheme()) {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    }
-                )
-                // 修复：去掉 elevation（shadow 已画一层，别双重阴影 overdraw）
-            ) {
-                Row(
+        if (currentSubScreen != null) return
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .clip(RoundedCornerShape(36.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                // 修复：胶囊自身吞掉点击，避免触摸穿透到下层列表行（点"设置"时误触"开源地址"）
+                .pointerInput(Unit) { detectTapGestures { } }
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                val selected = selectedTab == index
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
-                    verticalAlignment = Alignment.CenterVertically
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(vertical = 8.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else Color.Transparent
+                        )
+                        .clickable { selectedTab = index },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    tabs.forEachIndexed { index, tab ->
-                        val isSelected = selectedTab == index
-                        Column(
-                            modifier = Modifier
-                                .clickable {
-                                    selectedTab = index
-                                }
-                                .padding(8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = icons[index],
-                                contentDescription = tab,
-                                tint = if (isSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Text(
-                                text = tab,
-                                fontSize = 12.sp,
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = icons[index],
+                        contentDescription = tab,
+                        // 改造：图标锁成 24dp 正方形，避免看着被压扁
+                        modifier = Modifier.size(24.dp),
+                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        tab,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -719,23 +771,34 @@ fun ZhangwuAppScreenContent(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background, // 深色模式适配：使用动态主题色
-        bottomBar = { TabBar() }
-    ) {
+        // 改造：去掉 bottomBar 槽位，底栏不再占据一条整宽背景，改为悬浮胶囊叠在内容上层
+    ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
             // 主内容区域（带 padding）
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(it)
+                    .padding(innerPadding)
                     .background(MaterialTheme.colorScheme.background) // 深色模式适配：使用动态主题色
             ) {
                 // ===================== 主内容（资产/心愿/设置）放在下层 =====================
+                // 新增：三个一级页放进横向分页器，手指左右滑即可切换，点 tab 也会带动画滚过去
+                HorizontalPager(
+                    state = pagerState,
+                    // 改造：三页全部预组合，切页时不再现场组装（跨页切换不再闪）
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = pageAlpha.value },
+                    // 打开二级页面时禁用横滑，避免和页面转场/内部横向滚动打架
+                    userScrollEnabled = currentSubScreen == null,
+                    beyondViewportPageCount = tabs.size
+                ) { page ->
                 // 资产主页面
-                if (selectedTab == 0) {
+                if (page == 0) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 160.dp)
+                        // 统一：模块间距 12dp，收紧总览卡→分类栏→物品卡的空隙
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        // 改造：底部留白 112dp，刚好够 72dp 高的悬浮胶囊 + 呼吸空间，滑到底不再空一大截
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 112.dp)
                     ) {
                         // 页面标题（整宽）— horizontalPadding=0 因 Grid contentPadding 已提供 16dp
                         item {
@@ -753,28 +816,48 @@ fun ZhangwuAppScreenContent(
                         item {
                             // 风格改造：资产总览卡片，使用大圆角和柔和的背景色
                             Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 shape = MaterialTheme.shapes.large,
                                 elevation = CardDefaults.cardElevation(defaultElevation = 4.dp) // 风格改造：增加卡片阴影
                             ) {
-                                Column(modifier = Modifier.padding(24.dp)) { // 风格改造：增加内边距
+                                Column(modifier = Modifier.padding(16.dp)) { // 统一：卡片内边距 16dp
                                     Text("资产总览 ($servingCount/$totalAssets)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                    // 改造：总览卡信息层级——日均成本放大高亮（掌物特色：用越久越划算），总资产弱化
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 16.dp), // 风格改造：增加垂直间距
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                            .padding(vertical = 16.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Bottom
                                     ) {
                                         Column {
-                                            Text("总资产", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) // 风格改造：增大字体
-                                            Text("¥ ${"%.1f".format(totalValue)}", color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold) // 风格改造：增大字体
+                                            Text("总资产", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                "¥ ${"%.1f".format(totalValue)}",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
                                         }
-                                        Column {
-                                            Text("日均成本", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) // 风格改造：增大字体
-                                            Text("¥ ${"%.2f".format(totalDailyCost)}", color = MaterialTheme.colorScheme.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold) // 风格改造：增大字体
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text("日均成本", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                            Row(verticalAlignment = Alignment.Bottom) {
+                                                Text(
+                                                    "¥ ${"%.2f".format(totalDailyCost)}",
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontSize = 30.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                                Text(
+                                                    "/天",
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+                                                )
+                                            }
                                         }
                                     }
 
@@ -797,78 +880,76 @@ fun ZhangwuAppScreenContent(
                             }
                         }
 
-                        // 分类+排序切换（整宽）
+                        // 分类+排序切换（整宽）：Row 左右分区，分类在左、筛选/排序在右，不再叠加
                         item {
-                            // ===================== 分类+排序切换（新增排序按钮） =====================
-                            // 修复：给分类标签和筛选图标做独立布局，预留足够空间，彻底解决重叠
-                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                                // 排序和筛选按钮固定在右上角
+                            // ===================== 分类+排序切换（Row 布局，左分类右按钮） =====================
                             Row(
                                 modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(start = 8.dp)
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // 筛选按钮
-                                IconButton(
-                                    onClick = {
-                                        showSortDialog = false // 关闭排序对话框
-                                        showFilterDialog = true
-                                    },
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                ) {
-                                    Icon(
-                                        Icons.Default.FilterList,
-                                        contentDescription = "筛选",
-                                        tint = MaterialTheme.colorScheme.onSurface // 深色模式适配：使用动态主题色
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                // 排序按钮
-                                IconButton(
-                                    onClick = {
-                                        showFilterDialog = false // 关闭筛选对话框
-                                        showSortDialog = true
-                                    },
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                ) {
-                                    Icon(
-                                        Icons.Default.SwapVert,
-                                        contentDescription = "排序",
-                                        tint = MaterialTheme.colorScheme.onSurface // 深色模式适配：使用动态主题色
-                                    )
-                                }
-                            }
-
-                                // 修复：分类栏改为横向可滑动布局，解决图标遮挡问题
-                                // 分类筛选（在左侧，避免与排序按钮重叠）
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .padding(end = 56.dp) // 为排序按钮预留空间
-                                ) {
+                                // 左侧：分类标签栏（横向可滑动）
+                                Box(modifier = Modifier.weight(1f)) {
                                     HorizontalScrollableCategoryBar(
                                         categories = categoryList,
                                         selectedCategory = selectedCategory,
                                         onCategorySelect = { category ->
                                             categoryViewModel.selectCategory(category)
                                         },
-                                        servingColor = currentServingColor, // 改造：传递新的状态颜色
-                                        retiredColor = currentRetiredColor, // 改造：传递新的状态颜色
-                                        soldColor = currentSoldColor // 改造：传递新的状态颜色
+                                        servingColor = currentServingColor,
+                                        retiredColor = currentRetiredColor,
+                                        soldColor = currentSoldColor
                                     )
                                 }
+                                // 右侧：筛选 + 排序按钮
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    // 筛选按钮（改造：改成和分类标签同体型的小胶囊，不再是正圆）
+                                    Box(
+                                        modifier = Modifier
+                                            .width(46.dp)
+                                            .height(36.dp)
+                                            .clip(MaterialTheme.shapes.large)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .clickable {
+                                                showSortDialog = false
+                                                showFilterDialog = true
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.FilterList,
+                                            contentDescription = "筛选",
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    // 排序按钮（同体型小胶囊）
+                                    Box(
+                                        modifier = Modifier
+                                            .width(46.dp)
+                                            .height(36.dp)
+                                            .clip(MaterialTheme.shapes.large)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .clickable {
+                                                showFilterDialog = false
+                                                showSortDialog = true
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.SwapVert,
+                                            contentDescription = "排序",
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
                             }
-                        }
-
-                        // 间距（整宽）
-                        item {
-                            Spacer(modifier = Modifier.height(8.dp))
                         }
 
                         // 资产卡片列表 - 性能优化：每个卡片独立 key，滑动时 Compose 能正确跳过未变的卡片
@@ -904,29 +985,25 @@ fun ZhangwuAppScreenContent(
                             )
                         }
 
-                        // 修复：空状态提示，避免"看不到卡片"误判为数据丢失
+                        // 空状态：用 CommonEmptyState 统一，加"添加第一件资产"行动按钮
                         if (displayAssets.isEmpty()) {
                             item {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 48.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text(
-                                        text = if (selectedCategory == "全部" && selectedTag == "全部")
-                                            "暂无资产"
-                                        else
-                                            "当前分类/标签下没有资产（分类=$selectedCategory，标签=$selectedTag）",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                if (allAssets.isEmpty()) {
+                                    CommonEmptyState(
+                                        icon = Icons.Default.Inbox,
+                                        text = "还没有记录资产，点下面按钮添加第一件",
+                                        buttonText = "添加第一件资产",
+                                        onButtonClick = { currentSubScreen = SubScreenType.ADD_ASSET }
                                     )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = "共 ${allAssets.size} 条资产，已从数据库恢复",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                } else {
+                                    CommonEmptyState(
+                                        icon = Icons.Default.Inbox,
+                                        text = "当前分类/标签下没有资产",
+                                        buttonText = "查看全部资产",
+                                        onButtonClick = {
+                                            categoryViewModel.selectCategory("全部")
+                                            selectedTag = "全部"
+                                        }
                                     )
                                 }
                             }
@@ -934,7 +1011,7 @@ fun ZhangwuAppScreenContent(
                     }
                 }
                 // ===================== 心愿单页面 =====================
-                else if (selectedTab == 1) {
+                else if (page == 1) {
                     WishScreen(
                         onSearchClick = {
                             currentSubScreen = SubScreenType.SEARCH_WISHLIST
@@ -957,7 +1034,7 @@ fun ZhangwuAppScreenContent(
                     )
                 }
                 // ===================== 设置页面 =====================
-                else if (selectedTab == 2) {
+                else {
                     SettingScreen(
                         assetsList = allAssets,
                         wishlistItems = wishes,
@@ -974,12 +1051,13 @@ fun ZhangwuAppScreenContent(
                         }
                     )
                 }
+                }
             }
 
             // ===================== 浮动操作按钮（FAB） =====================
             if (currentSubScreen == null) {
                 if (selectedTab == 0) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
                         FloatingActionButton(
                             onClick = { currentSubScreen = SubScreenType.ADD_ASSET },
                             containerColor = MaterialTheme.colorScheme.primary, // 修复：使用Material You动态主色，移除硬编码绿色
@@ -987,14 +1065,15 @@ fun ZhangwuAppScreenContent(
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(bottom = 140.dp, end = 24.dp) // 强制修复：按钮再向上移动20dp，与之前移动长度相同，确保与Tab栏顶部有足够安全间距，无任何遮挡
+                                // 改造：胶囊顶边在 88dp（16+72），按钮底边留 104dp，稳定留 16dp 间距
+                                .padding(bottom = 104.dp, end = 24.dp)
                                 .shadow(8.dp, RoundedCornerShape(16.dp))
                         ) {
                             Icon(Icons.Default.Add, contentDescription = "添加资产")
                         }
                     }
                 } else if (selectedTab == 1) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
                         FloatingActionButton(
                             onClick = { currentSubScreen = SubScreenType.ADD_WISHLIST },
                             containerColor = MaterialTheme.colorScheme.primary, // 深色模式适配：使用动态主题色
@@ -1002,7 +1081,7 @@ fun ZhangwuAppScreenContent(
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(bottom = 140.dp, end = 24.dp) // 与资产页保持一致
+                                .padding(bottom = 104.dp, end = 24.dp) // 与资产页保持一致
                                 .shadow(8.dp, RoundedCornerShape(16.dp))
                         ) {
                             Icon(Icons.Default.Add, contentDescription = "添加心愿")
@@ -1011,16 +1090,30 @@ fun ZhangwuAppScreenContent(
                 }
             }
 
-            // 批量操作栏（显示在Tab栏上方）
+            // 批量操作栏（显示在悬浮胶囊上方）
             if (currentSubScreen == null) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(it),
+                        .padding(innerPadding)
+                        // 改造：底部留出悬浮胶囊的高度（胶囊顶边 88dp），避免被压在胶囊下面
+                        .padding(bottom = 104.dp),
                     verticalArrangement = Arrangement.Bottom
                 ) {
                     BatchActionsBar()
                 }
+            }
+
+            // ===================== 底部悬浮胶囊（叠在内容上层） =====================
+            // 改造：不再占满一条整宽底栏，只留中间一段椭圆胶囊悬浮在内容之上；左右各留 16dp 基本顶满
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+            ) {
+                TabBar()
             }
         }
 
@@ -1030,7 +1123,24 @@ fun ZhangwuAppScreenContent(
         }
 
         // ===================== 子页面（各功能独立界面）放在最上层 =====================
-        when (currentSubScreen) {
+        // 改造：页面级滑入滑出转场（AnimatedContent，仅切换页面时触发，不在列表滑动路径上）
+        AnimatedContent(
+            targetState = currentSubScreen,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                if (targetState != null) {
+                    // 进入子页面：新页面从右侧滑入，旧页面向左轻微让位
+                    slideInHorizontally(animationSpec = SubScreenTransitionSpec) { fullWidth -> fullWidth } togetherWith
+                        slideOutHorizontally(animationSpec = SubScreenTransitionSpec) { fullWidth -> -fullWidth / 4 }
+                } else {
+                    // 返回一级页：子页面从右侧滑出，一级页从左侧轻微归位
+                    slideInHorizontally(animationSpec = SubScreenTransitionSpec) { fullWidth -> -fullWidth / 4 } togetherWith
+                        slideOutHorizontally(animationSpec = SubScreenTransitionSpec) { fullWidth -> fullWidth }
+                }
+            },
+            label = "SubScreenTransition"
+        ) { subScreen ->
+        when (subScreen) {
             SubScreenType.ADD_ASSET -> {
                 Box(modifier = Modifier.fillMaxSize()) {
                     AddAssetScreen(
@@ -1097,6 +1207,7 @@ fun ZhangwuAppScreenContent(
                     CommonSearchScreen(
                         title = "搜索资产",
                         originalList = allAssets,
+                        itemKey = { it.id },
                         itemContent = { 
                             ItemCard(
                                 asset = it, 
@@ -1117,6 +1228,7 @@ fun ZhangwuAppScreenContent(
                     CommonSearchScreen(
                         title = "搜索心愿单",
                         originalList = wishes,
+                        itemKey = { it.id },
                         itemContent = { wish -> WishCard(
                             wish = wish,
                             onClick = { currentEditingWish = wish; currentSubScreen = SubScreenType.EDIT_WISHLIST },
@@ -1187,8 +1299,10 @@ fun ZhangwuAppScreenContent(
                 }
             }
             null -> {
-                // 不显示任何子页面
+                // 不显示任何子页面（铺满占位，转场期间尺寸不塌缩）
+                Box(modifier = Modifier.fillMaxSize())
             }
+        }
         }
 
         // ===================== 排序选择弹窗（新增） =====================
@@ -1200,9 +1314,11 @@ fun ZhangwuAppScreenContent(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        // 修复：排序项+正序倒序+确定按钮会超出面板高度，改成整块可滚动，确定按钮和正倒序不再够不到
+                        .verticalScroll(rememberScrollState())
                         .padding(16.dp)
                         .navigationBarsPadding(),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // 弹窗标题
                     Text(
@@ -1212,33 +1328,35 @@ fun ZhangwuAppScreenContent(
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
 
-                    // 排序类型选择
+                    // 排序类型选择（行间距与筛选面板统一为 2dp）
                     Text(
                         "排序维度",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    AssetSortType.values().forEach { sortType ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.medium)
-                                .clickable { currentSortType = sortType }
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = currentSortType == sortType,
-                                onClick = { currentSortType = sortType },
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = currentServingColor // 改造：使用服役中颜色
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        AssetSortType.values().forEach { sortType ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable { currentSortType = sortType }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = currentSortType == sortType,
+                                    onClick = { currentSortType = sortType },
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = currentServingColor // 改造：使用服役中颜色
+                                    )
                                 )
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                sortType.displayName,
-                                style = MaterialTheme.typography.bodyLarge
-                            )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    sortType.displayName,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
                         }
                     }
 
@@ -1299,52 +1417,81 @@ fun ZhangwuAppScreenContent(
             }
         }
 
-        // ===================== 筛选对话框 =====================
+        // ===================== 标签筛选（改造：和排序统一成底部面板，不再用居中对话框） =====================
         if (showFilterDialog) {
-            AlertDialog(
+            // 提取所有唯一标签
+            val allTags = remember(allAssets) { allAssets.flatMap { it.tags }.distinct().sorted() }
+            val tagsWithAll = remember(allTags) { listOf("全部") + allTags }
+            ModalBottomSheet(
                 onDismissRequest = { showFilterDialog = false },
-                title = { Text("筛选") },
-                text = {
-                    Column {
-                        Text("标签筛选")
-                        Spacer(modifier = Modifier.height(8.dp))
-                        // 提取所有唯一标签
-                        val allTags = allAssets.flatMap { it.tags }.distinct().sorted()
-                        val tagsWithAll = listOf("全部") + allTags
-                        LazyColumn {
-                            items(tagsWithAll) { tag ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            selectedTag = tag
-                                            showFilterDialog = false
-                                        }
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = selectedTag == tag,
-                                        onClick = {
-                                            selectedTag = tag
-                                            showFilterDialog = false
-                                        }
+                containerColor = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // 统一：和排序面板一样整块可滚动，标签多时也不会把确定按钮挤出屏幕
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp)
+                        .navigationBarsPadding(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // 面板标题（与排序面板同一套字号/粗细）
+                    Text(
+                        "标签筛选",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Text(
+                        "按标签筛选资产",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    // 标签列表：标签可能很多，交给外层面板滚动
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        tagsWithAll.forEach { tag ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable { selectedTag = tag }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = selectedTag == tag,
+                                    onClick = { selectedTag = tag },
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = currentServingColor
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(tag)
-                                }
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    tag,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
                             }
                         }
                     }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = { showFilterDialog = false }
+                    // 确定按钮（与排序面板一致）
+                    Button(
+                        onClick = { showFilterDialog = false },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = currentServingColor,
+                            contentColor = Color.White
+                        )
                     ) {
-                        Text("确定")
+                        Text("确定", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-            )
+            }
         }
 
         // ===================== 分类转移对话框 =====================
@@ -1356,7 +1503,7 @@ fun ZhangwuAppScreenContent(
                 text = {
                     Column {
                         Text("选择目标分类")
-                        Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                         LazyColumn {
                             items(categoryList) { category ->
                                 Row(

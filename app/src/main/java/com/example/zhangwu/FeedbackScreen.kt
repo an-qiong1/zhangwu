@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -19,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.example.zhangwu.ui.theme.ZhangwuTheme
 
 /**
@@ -91,24 +91,26 @@ fun FeedbackScreen(
                 .fillMaxWidth()
                 .verticalScroll(scrollState)
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            // 统一：模块间距 12dp
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
 
             // 1. 反馈类型选择
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface),
-                shape = MaterialTheme.shapes.large
+                shape = MaterialTheme.shapes.large,
+                elevation = CardDefaults.cardElevation(4.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp)
+                    modifier = Modifier.padding(16.dp)
                 ) {
                     Text(
                         "反馈类型",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     typeList.forEach { type ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -137,7 +139,6 @@ fun FeedbackScreen(
                 onValueChange = { feedbackContent = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("反馈内容（必填）") },
-                leadingIcon = { Icon(Icons.Default.Email, null) },
                 minLines = 5,
                 maxLines = 8,
                 placeholder = { Text("请详细描述Bug或建议...") }
@@ -158,7 +159,7 @@ fun FeedbackScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
-                shape = MaterialTheme.shapes.medium,
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 )
@@ -178,31 +179,18 @@ fun FeedbackScreen(
 
     // 发送成功提示弹窗
     if (showConfirmDialog) {
-        Dialog(onDismissRequest = { showConfirmDialog = false }) {
-            Card(
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("提示", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text("已自动填充邮箱信息，请在邮箱App内点击「发送」完成提交", style = MaterialTheme.typography.bodyMedium)
-                    Spacer(modifier = Modifier.height(20.dp))
-                    TextButton(
-                        onClick = {
-                            showConfirmDialog = false
-                            onBackClick()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("确定")
-                    }
-                }
+        AlertDialog(
+            onDismissRequest = { showConfirmDialog = false },
+            icon = { Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("提示") },
+            text = { Text("已自动填充邮箱信息，请在邮箱App内点击「发送」完成提交") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showConfirmDialog = false
+                    onBackClick()
+                }) { Text("确定") }
             }
-        }
+        )
     }
 }
 
