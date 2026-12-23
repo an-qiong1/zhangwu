@@ -94,7 +94,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             ViewModelProvider(this@MainActivity)[AssetViewModel::class.java].repairLegacyImages()
             ViewModelProvider(this@MainActivity)[WishViewModel::class.java].repairLegacyImages()
+            // 新增（P4）：打开 App 时把已过期订阅的扣费日按周期滚动到未来
+            ViewModelProvider(this@MainActivity)[com.example.zhangwu.viewmodel.SubscriptionViewModel::class.java].rollForwardExpired()
         }
+        // 新增（P4）：每日到期提醒检查（WorkManager 本地任务，不联网）
+        ReminderScheduler.schedule(this)
         setContent {
             // 修复：使用ViewModelProvider创建ThemeViewModel实例
             val themeViewModel: ThemeViewModel = viewModel()

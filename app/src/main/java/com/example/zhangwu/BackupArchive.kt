@@ -31,8 +31,8 @@ object BackupArchive {
     const val JSON_ENTRY = "backup.json"
     const val IMAGES_DIR = "images"
     private const val IMAGE_URI_PREFIX = "images/"
-    /** 当前备份格式版本（与 BackupData.version 默认值保持一致） */
-    const val CURRENT_VERSION = 3
+    /** 当前备份格式版本（与 BackupData.version 默认值保持一致）；v4 新增订阅/耗材/借出 */
+    const val CURRENT_VERSION = 4
     /** 心愿图标默认值：纯 ASCII 限定在数据库层，业务层仍用这个 emoji */
     private const val WISH_DEFAULT_ICON = "❤️"
 
@@ -133,10 +133,17 @@ object BackupArchive {
         if (!root.has("categories") || !root.get("categories").isJsonArray) root.add("categories", JsonArray())
         if (!root.has("assets") || !root.get("assets").isJsonArray) root.add("assets", JsonArray())
         if (!root.has("wishlist") || !root.get("wishlist").isJsonArray) root.add("wishlist", JsonArray())
+        // 新增（v4）：三张新表；老备份缺字段补空数组，保证老备份可恢复且语义不变
+        if (!root.has("subscriptions") || !root.get("subscriptions").isJsonArray) root.add("subscriptions", JsonArray())
+        if (!root.has("consumables") || !root.get("consumables").isJsonArray) root.add("consumables", JsonArray())
+        if (!root.has("loans") || !root.get("loans").isJsonArray) root.add("loans", JsonArray())
 
         root.getAsJsonArray("assets").forEach { el ->
             val o = el.asJsonObject
             putDefault(o, "includeInSummary", JsonPrimitive(true))
+            // 新增：v9 字段默认值（Gson 按枚举名解析 AcquisitionType）
+            putDefault(o, "location", JsonPrimitive(""))
+            putDefault(o, "acquisitionType", JsonPrimitive("PURCHASED"))
             putDefault(o, "purchasePrice", JsonPrimitive(0.0))
             putDefault(o, "purchaseDate", JsonPrimitive(0L))
             putDefault(o, "expectedYears", JsonPrimitive(0))
@@ -156,6 +163,42 @@ object BackupArchive {
             fillTextIfBlank(o, "icon", WISH_DEFAULT_ICON)
             fillTextIfBlank(o, "remark", "")
             fillTextIfBlank(o, "imageUri", "")
+        }
+
+        // 新增：订阅字段兜底（缺字段时用安全默认值，避免 Gson 反序列化出 null 枚举）
+        root.getAsJsonArray("subscriptions").forEach { el ->
+            val o = el.asJsonObject
+            fillTextIfBlank(o, "name", "")
+            putDefault(o, "amount", JsonPrimitive(0.0))
+            fillTextIfBlank(o, "cycle", "MONTHLY")
+            putDefault(o, "nextDueDate", JsonPrimitive(0L))
+            putDefault(o, "autoRenew", JsonPrimitive(true))
+            putDefault(o, "remindDaysBefore", JsonPrimitive(3))
+            fillTextIfBlank(o, "category", "")
+            fillTextIfBlank(o, "note", "")
+            putDefault(o, "isActive", JsonPrimitive(true))
+            putDefault(o, "createdAt", JsonPrimitive(0L))
+        }
+
+        // 新增：耗材字段兜底
+        root.getAsJsonArray("consumables").forEach { el ->
+            val o = el.asJsonObject
+            fillTextIfBlank(o, "name", "")
+            fillTextIfBlank(o, "kind", "EXPIRY")
+            putDefault(o, "remindDaysBefore", JsonPrimitive(3))
+            fillTextIfBlank(o, "note", "")
+            fillTextIfBlank(o, "status", "ACTIVE")
+            putDefault(o, "createdAt", JsonPrimitive(0L))
+        }
+
+        // 新增：借出字段兜底
+        root.getAsJsonArray("loans").forEach { el ->
+            val o = el.asJsonObject
+            putDefault(o, "assetId", JsonPrimitive(0L))
+            fillTextIfBlank(o, "borrower", "")
+            putDefault(o, "lendDate", JsonPrimitive(0L))
+            fillTextIfBlank(o, "note", "")
+            putDefault(o, "createdAt", JsonPrimitive(0L))
         }
 
         return gson.fromJson(root, BackupData::class.java)

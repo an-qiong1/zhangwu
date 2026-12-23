@@ -21,8 +21,8 @@ import java.io.File
 /**
  * Room 迁移升级路径单测（新增）。
  *
- * 目的：6 条迁移（2→3 … 7→8）在旧库上升级后，资产/心愿/分类不丢、字段齐全，
- * 且最终表结构与 `app/schemas/.../8.json`（当前导出 schema）一致。
+ * 目的：迁移（2→3 … 8→9）在旧库上升级后，资产/心愿/分类不丢、字段齐全，
+ * 且最终表结构与 `app/schemas/.../9.json`（当前导出 schema）一致。
  *
  * 实现：Robolectric 提供 JVM 上的真实 SQLite，不依赖真机；旧版本库因为历史上
  * `exportSchema=false` 没有 schema JSON，按迁移 SQL 反推历史结构建样板库。
@@ -40,7 +40,8 @@ class MigrationTest {
         AppDatabase.MIGRATION_4_5,
         AppDatabase.MIGRATION_5_6,
         AppDatabase.MIGRATION_6_7,
-        AppDatabase.MIGRATION_7_8
+        AppDatabase.MIGRATION_7_8,
+        AppDatabase.MIGRATION_8_9
     )
 
     @Before
@@ -54,10 +55,10 @@ class MigrationTest {
         helper.close()
     }
 
-    // ---------------- 主链路：v2 一路升到 v8 ----------------
+    // ---------------- 主链路：v2 一路升到 v9 ----------------
 
     @Test
-    fun v2_to_v8_keepsDataAndMatchesExportedSchema() {
+    fun v2_to_v9_keepsDataAndMatchesExportedSchema() {
         createV2Schema()
         insertV2Asset("机械键盘", 399.0, "数码", "服役中", "机械轴,办公")
         insertV2Asset("电动螺丝刀", 129.0, "工具", "已退役", "")
@@ -72,7 +73,7 @@ class MigrationTest {
             "INSERT INTO wishes (name, price, targetDate) VALUES ('相机', 4999.0, '2027-06-01')"
         )
 
-        migrateTo(8)
+        migrateTo(9)
 
         // 资产不丢、字段值原样
         assertEquals(5, count("assets"))
@@ -81,6 +82,16 @@ class MigrationTest {
         assertEquals("机械轴,办公", stringOf("SELECT tags FROM assets WHERE id = 1"))
         // 7→8 新列默认 1（老数据默认计入总览）
         assertEquals(1, longOf("SELECT includeInSummary FROM assets WHERE id = 1"))
+        // 8→9 新列：位置为空、来源默认自购（纯 ASCII）
+        assertEquals("", stringOf("SELECT location FROM assets WHERE id = 1"))
+        assertEquals("purchased", stringOf("SELECT acquisitionType FROM assets WHERE id = 1"))
+        // 8→9 三张新表已建且为空
+        assertTrue(tableExists("subscriptions"))
+        assertTrue(tableExists("consumables"))
+        assertTrue(tableExists("loans"))
+        assertEquals(0, count("subscriptions"))
+        assertEquals(0, count("consumables"))
+        assertEquals(0, count("loans"))
 
         // 心愿不丢
         assertEquals(1, count("wishes"))
@@ -160,6 +171,55 @@ class MigrationTest {
         // 夹生库：列已存在时重复执行不崩（历史上真踩过）
         AppDatabase.MIGRATION_7_8.migrate(db)
         assertEquals(1, count("assets"))
+    }
+
+    // ---------------- 8→9 加列 + 建表 + 幂等 ----------------
+
+    @Test
+    fun v8_to_v9_addsColumnsAndTables_andIsIdempotent() {
+        createV2Schema()
+        insertV2Asset("降噪耳机", 1999.0, "数码", "服役中", "")
+        migrateTo(8)
+
+        assertFalse(hasColumn("assets", "location"))
+        assertFalse(hasColumn("assets", "acquisitionType"))
+        assertFalse(tableExists("subscriptions"))
+        assertFalse(tableExists("consumables"))
+        assertFalse(tableExists("loans"))
+
+        migrateTo(9)
+
+        assertTrue(hasColumn("assets", "location"))
+        assertTrue(hasColumn("assets", "acquisitionType"))
+        assertEquals("", stringOf("SELECT location FROM assets"))
+        assertEquals("purchased", stringOf("SELECT acquisitionType FROM assets"))
+        assertTrue(tableExists("subscriptions"))
+        assertTrue(tableExists("consumables"))
+        assertTrue(tableExists("loans"))
+
+        // 新表能写能读（列齐全）
+        db.execSQL(
+            "INSERT INTO subscriptions (name, amount, cycle, nextDueDate, autoRenew, remindDaysBefore, category, note, isActive, createdAt) " +
+                "VALUES ('音乐会员', 15.0, 'MONTHLY', 1800000000000, 1, 3, '影音', '', 1, 1700000000000)"
+        )
+        db.execSQL(
+            "INSERT INTO consumables (name, kind, expireDate, cycleDays, lastActionDate, remindDaysBefore, note, status, createdAt) " +
+                "VALUES ('滤芯', 'CYCLE', NULL, 90, 1700000000000, 3, '', 'ACTIVE', 1700000000000)"
+        )
+        db.execSQL(
+            "INSERT INTO loans (assetId, borrower, lendDate, expectedReturnDate, returnedDate, note, createdAt) " +
+                "VALUES (1, '张三', 1700000000000, NULL, NULL, '', 1700000000000)"
+        )
+        assertEquals(1, count("subscriptions"))
+        assertEquals(1, count("consumables"))
+        assertEquals(1, count("loans"))
+
+        // 夹生库：列和表都已存在时重复执行不崩、不丢数据
+        AppDatabase.MIGRATION_8_9.migrate(db)
+        assertEquals(1, count("assets"))
+        assertEquals(1, count("subscriptions"))
+        assertEquals(1, count("consumables"))
+        assertEquals(1, count("loans"))
     }
 
     // ---------------- 工具方法 ----------------
@@ -267,7 +327,7 @@ class MigrationTest {
     private fun assertSchemaMatchesExportedJson() {
         val json = JsonParser.parseString(loadSchemaJson().readText()).asJsonObject
         val entities = json.getAsJsonObject("database").getAsJsonArray("entities")
-        assertEquals(3, entities.size())
+        assertEquals(6, entities.size())
 
         entities.forEach { element ->
             val entity = element.asJsonObject
@@ -325,7 +385,7 @@ class MigrationTest {
 
     /** 单测工作目录可能是模块根，也可能是仓库根，逐级向上找 schemas 目录 */
     private fun loadSchemaJson(): File {
-        val rel = "schemas/com.example.zhangwu.database.AppDatabase/8.json"
+        val rel = "schemas/com.example.zhangwu.database.AppDatabase/9.json"
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
             val candidate = File(dir, rel)

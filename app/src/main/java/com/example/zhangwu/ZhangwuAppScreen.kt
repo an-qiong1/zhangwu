@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.SwapVert
@@ -93,6 +94,18 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.zhangwu.viewmodel.WishViewModel
 import com.example.zhangwu.viewmodel.CategoryViewModel
 import com.example.zhangwu.viewmodel.ThemeViewModel
+// 新增（P3/P4/P5/P6）：订阅、耗材、借出数据与快照合并
+import com.example.zhangwu.model.Subscription
+import com.example.zhangwu.model.Consumable
+import com.example.zhangwu.model.toLoan
+import com.example.zhangwu.model.toSubscription
+import com.example.zhangwu.model.toConsumable
+import com.example.zhangwu.viewmodel.SubscriptionViewModel
+import com.example.zhangwu.viewmodel.ConsumableViewModel
+import com.example.zhangwu.viewmodel.LoanViewModel
+import com.example.zhangwu.database.AppDatabase
+import com.example.zhangwu.database.SnapshotApplier
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.activity.compose.BackHandler
 import com.example.zhangwu.LocalSubScreenState
@@ -119,7 +132,11 @@ enum class SubScreenType {
     FEEDBACK,
     REWARD,
     SEARCH_ASSET,
-    SEARCH_WISHLIST
+    SEARCH_WISHLIST,
+    // 新增（P4/P3）：提醒中心、订阅编辑、耗材编辑
+    REMINDER_CENTER,
+    SUBSCRIPTION_EDIT,
+    CONSUMABLE_EDIT
 }
 
 // 页面级转场：横移/滑入滑出走 Slow 档；淡入淡出走 Base 档（档位与曲线见 Motion.kt）
@@ -193,7 +210,9 @@ fun ItemCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
     isSelected: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // 新增（P3）：借出中时显示「借出中 · 借给谁」徽标；null 表示没借出
+    activeLoanBorrower: String? = null
 ) {
     // 性能优化：缓存 Asset 计算属性，用 System.currentTimeMillis() 一次性快照，避免每次重组都 new Date()
     val usedDays = remember(asset.id, asset.purchaseDate) { asset.usedDays() }
@@ -206,6 +225,7 @@ fun ItemCard(
     val statusPair = when (asset.status) {
         "已退役" -> extended.statusRetired
         "已售出" -> extended.statusSold
+        "已送出" -> extended.statusGifted
         else -> extended.statusActive
     }
 
@@ -312,12 +332,23 @@ fun ItemCard(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // 第二行：价格 + 已使用天数
+                    // 第二行：价格 + 已使用天数（获赠/其他来源的价格是估值，加前缀说明口径）
                     Text(
-                        "${asset.price} · 已用 ${usedDays} 天",
+                        "${if (asset.acquisitionType == com.example.zhangwu.model.AcquisitionType.PURCHASED) "" else "估值 "}${asset.price} · 已用 ${usedDays} 天",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // 新增：收纳位置（有才显示）
+                    if (asset.location.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "位置 · ${asset.location}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // 第三行：日均成本（中性数字，用主文字色，不跟随状态变色）
@@ -358,10 +389,31 @@ fun ItemCard(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            StatusBadge(
-                                label = asset.status,
-                                status = statusPair
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // 新增：获赠/其他来源徽标
+                                if (asset.acquisitionType != com.example.zhangwu.model.AcquisitionType.PURCHASED) {
+                                    StatusBadge(
+                                        label = asset.acquisitionType.displayName,
+                                        status = extended.statusGifted,
+                                        showDot = false
+                                    )
+                                }
+                                // 新增：借出中徽标
+                                if (activeLoanBorrower != null) {
+                                    StatusBadge(
+                                        label = "借出中 · $activeLoanBorrower",
+                                        status = extended.statusRetired,
+                                        showDot = false
+                                    )
+                                }
+                                StatusBadge(
+                                    label = asset.status,
+                                    status = statusPair
+                                )
+                            }
                         }
                     } else {
                         // ===== 未设置年限：只显示状态 =====
@@ -371,6 +423,22 @@ fun ItemCard(
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (asset.acquisitionType != com.example.zhangwu.model.AcquisitionType.PURCHASED) {
+                                StatusBadge(
+                                    label = asset.acquisitionType.displayName,
+                                    status = extended.statusGifted,
+                                    showDot = false
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            if (activeLoanBorrower != null) {
+                                StatusBadge(
+                                    label = "借出中 · $activeLoanBorrower",
+                                    status = extended.statusRetired,
+                                    showDot = false
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
                             StatusBadge(
                                 label = asset.status,
                                 status = statusPair
@@ -383,16 +451,17 @@ fun ItemCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ZhangwuAppScreenContent(
     allAssets: List<Asset>,
     onInsertAsset: (Asset) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("资产", "心愿单", "设置")
+    // 改造（P2）：新增第 4 个一级页「统计」，顺序 资产 / 统计 / 心愿单 / 设置
+    val tabs = listOf("资产", "统计", "心愿单", "设置")
     // 改造：资产页图标从"三横线列表图标"（缩到小尺寸显扁）换成方正的口袋/库存图形
-    val icons = listOf(Icons.Filled.Inventory2, Icons.Default.Favorite, Icons.Default.Settings)
+    val icons = listOf(Icons.Filled.Inventory2, Icons.Filled.BarChart, Icons.Default.Favorite, Icons.Default.Settings)
 
     // 新增：三个一级页面装进横向分页器，支持手指左右滑动切换
     val pagerState = rememberPagerState(initialPage = 0) { tabs.size }
@@ -448,6 +517,18 @@ fun ZhangwuAppScreenContent(
     val categoryViewModel: CategoryViewModel = viewModel()
     // 修复：使用ThemeViewModel管理主题状态
     val themeViewModel: ThemeViewModel = viewModel()
+    // 新增（P3/P4/P6）：订阅、耗材、借出数据从 Room Flow 订阅
+    val subscriptionViewModel: SubscriptionViewModel = viewModel()
+    val consumableViewModel: ConsumableViewModel = viewModel()
+    val loanViewModel: LoanViewModel = viewModel()
+    val subscriptions by subscriptionViewModel.subscriptions.collectAsState()
+    val consumables by consumableViewModel.consumables.collectAsState()
+    val loans by loanViewModel.loans.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // 新增：正在编辑的订阅/耗材（null = 新增）
+    var editingSubscription by remember { mutableStateOf<Subscription?>(null) }
+    var editingConsumable by remember { mutableStateOf<Consumable?>(null) }
     
     // 添加心愿的逻辑
     fun addWishItem(item: WishItem) {
@@ -478,7 +559,19 @@ fun ZhangwuAppScreenContent(
         selectedWishes = emptyList()
     }
     var selectedTag by remember { mutableStateOf("全部") }
+    // 新增（P1）：位置筛选（ALL / NO_LOCATION / 具体位置）
+    var selectedLocation by remember { mutableStateOf(AssetQuery.ALL) }
+    // 新增（P3）：状态筛选（ALL / 服役中 / 已退役 / 已售出 / 已送出 / 借出中）
+    var selectedStatus by remember { mutableStateOf(AssetQuery.ALL) }
     var newTagName by remember { mutableStateOf("") }
+    // 新增（P3）：借出中的资产 -> 借给谁（卡片徽标用）；提醒数量（标题铃铛红点用）
+    val activeLoanByAsset = remember(loans) {
+        loans.filter { !it.isReturned }.associate { it.assetId.toInt() to it.borrower }
+    }
+    val reminderCount = remember(subscriptions, consumables, loans, allAssets) {
+        val assetNames = allAssets.associate { it.id.toLong() to it.name }
+        ReminderRules.buildReminders(subscriptions, consumables, loans, assetNames).size
+    }
 
     // ===================== 筛选+排序后的资产列表（核心逻辑） =====================
     // 修复：remember 显式加所有依赖 key，保证输入变化时重建 producer
@@ -486,6 +579,9 @@ fun ZhangwuAppScreenContent(
     val processedAssets by remember(
         selectedCategory,
         selectedTag,
+        selectedLocation,
+        selectedStatus,
+        activeLoanByAsset,
         currentSortType,
         isAscending,
         allAssets
@@ -496,6 +592,9 @@ fun ZhangwuAppScreenContent(
                 assets = allAssets,
                 category = selectedCategory,
                 tag = selectedTag,
+                location = selectedLocation,
+                status = selectedStatus,
+                borrowedAssetIds = activeLoanByAsset.keys,
                 sortType = currentSortType,
                 ascending = isAscending
             )
@@ -511,6 +610,7 @@ fun ZhangwuAppScreenContent(
     val servingCount = stats.serving
     val retiredCount = stats.retired
     val soldCount = stats.sold
+    val giftedCount = stats.gifted
     val totalValue = stats.totalValue
     val totalDailyCost = stats.totalDailyCost
 
@@ -519,6 +619,7 @@ fun ZhangwuAppScreenContent(
     val currentServingBar = extendedColors.statusActive.bar
     val currentRetiredBar = extendedColors.statusRetired.bar
     val currentSoldBar = extendedColors.statusSold.bar
+    val currentGiftedBar = extendedColors.statusGifted.bar
 
     // 批量操作栏组件
     @Composable
@@ -570,8 +671,8 @@ fun ZhangwuAppScreenContent(
             }
         }
         
-        // 心愿单批量操作栏
-        if (selectedTab == 1 && showWishBatchActions && selectedWishes.isNotEmpty()) {
+        // 心愿单批量操作栏（改造：心愿单页从 tab 1 挪到 tab 2）
+        if (selectedTab == 2 && showWishBatchActions && selectedWishes.isNotEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
@@ -727,6 +828,12 @@ fun ZhangwuAppScreenContent(
                                 horizontalPadding = 0.dp,
                                 onSearchClick = {
                                     currentSubScreen = SubScreenType.SEARCH_ASSET
+                                },
+                                // 新增（P4）：铃铛进提醒中心，红点显示当前提醒数
+                                showReminderIcon = true,
+                                reminderCount = reminderCount,
+                                onReminderClick = {
+                                    currentSubScreen = SubScreenType.REMINDER_CENTER
                                 }
                             )
                         }
@@ -778,16 +885,25 @@ fun ZhangwuAppScreenContent(
                                         val servingRatio = if (totalAssets == 0) 0f else servingCount.toFloat() / totalAssets
                                         val retiredRatio = if (totalAssets == 0) 0f else retiredCount.toFloat() / totalAssets
                                         val soldRatio = if (totalAssets == 0) 0f else soldCount.toFloat() / totalAssets
+                                        val giftedRatio = if (totalAssets == 0) 0f else giftedCount.toFloat() / totalAssets
                                         Box(modifier = Modifier.weight(maxOf(0.001f, servingRatio)).height(6.dp).clip(MaterialTheme.shapes.small).background(currentServingBar))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Box(modifier = Modifier.weight(maxOf(0.001f, retiredRatio)).height(6.dp).clip(MaterialTheme.shapes.small).background(currentRetiredBar))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Box(modifier = Modifier.weight(maxOf(0.001f, soldRatio)).height(6.dp).clip(MaterialTheme.shapes.small).background(currentSoldBar))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(modifier = Modifier.weight(maxOf(0.001f, giftedRatio)).height(6.dp).clip(MaterialTheme.shapes.small).background(currentGiftedBar))
                                     }
-                                    Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { // 风格改造：增加间距
+                                    // 改造：4 个状态胶囊，窄屏自动换行不挤爆
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         StatusBadge(label = "服役中 $servingCount", status = extendedColors.statusActive, showDot = false) // 状态胶囊：浅底+深色文字
                                         StatusBadge(label = "已退役 $retiredCount", status = extendedColors.statusRetired, showDot = false)
                                         StatusBadge(label = "已售出 $soldCount", status = extendedColors.statusSold, showDot = false)
+                                        StatusBadge(label = "已送出 $giftedCount", status = extendedColors.statusGifted, showDot = false)
                                     }
                                 }
                             }
@@ -897,7 +1013,9 @@ fun ZhangwuAppScreenContent(
                                     showBatchActions = true
                                     selectedAssets = listOf(asset)
                                 },
-                                isSelected = selectedAssets.contains(asset)
+                                isSelected = selectedAssets.contains(asset),
+                                // 新增（P3）：借出中徽标
+                                activeLoanBorrower = activeLoanByAsset[asset.id]
                             )
                         }
 
@@ -914,11 +1032,13 @@ fun ZhangwuAppScreenContent(
                                 } else {
                                     CommonEmptyState(
                                         icon = Icons.Default.Inbox,
-                                        text = "当前分类/标签下没有资产",
+                                        text = "当前筛选条件下没有资产",
                                         buttonText = "查看全部资产",
                                         onButtonClick = {
                                             categoryViewModel.selectCategory("全部")
                                             selectedTag = "全部"
+                                            selectedLocation = AssetQuery.ALL
+                                            selectedStatus = AssetQuery.ALL
                                         }
                                     )
                                 }
@@ -926,8 +1046,15 @@ fun ZhangwuAppScreenContent(
                         }
                     }
                 }
-                // ===================== 心愿单页面 =====================
+                // ===================== 统计页面（新增 P2） =====================
                 else if (page == 1) {
+                    StatsScreen(
+                        assets = allAssets,
+                        subscriptions = subscriptions
+                    )
+                }
+                // ===================== 心愿单页面（改造：从 page 1 挪到 page 2） =====================
+                else if (page == 2) {
                     WishScreen(
                         onSearchClick = {
                             currentSubScreen = SubScreenType.SEARCH_WISHLIST
@@ -959,11 +1086,14 @@ fun ZhangwuAppScreenContent(
                         onOpenBackupRestore = { currentSubScreen = SubScreenType.BACKUP_RESTORE },
                         onOpenFeedback = { currentSubScreen = SubScreenType.FEEDBACK },
                         onOpenReward = { currentSubScreen = SubScreenType.REWARD },
-                        onRestoreSuccess = { restoredAssets, restoredWishes, restoredCategories ->
-                            // 修复：真正写回数据库（之前是空实现，导入的备份根本没生效）
-                            assetViewModel.restoreAllAssets(restoredAssets)
-                            wishViewModel.insertAll(restoredWishes)
-                            categoryViewModel.restoreCategories(restoredCategories)
+                        // 改造（v4）：恢复回调统一走整包 BackupData
+                        onRestoreSuccess = { data ->
+                            assetViewModel.restoreAllAssets(data.assets)
+                            wishViewModel.insertAll(data.wishlist)
+                            categoryViewModel.restoreCategories(data.categories)
+                            subscriptionViewModel.restoreAll(data.subscriptions)
+                            consumableViewModel.restoreAll(data.consumables)
+                            loanViewModel.restoreAll(data.loans)
                         }
                     )
                 }
@@ -987,7 +1117,7 @@ fun ZhangwuAppScreenContent(
                             Icon(Icons.Default.Add, contentDescription = "添加资产")
                         }
                     }
-                } else if (selectedTab == 1) {
+                } else if (selectedTab == 2) {
                     Box(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
                         FloatingActionButton(
                             onClick = { currentSubScreen = SubScreenType.ADD_WISHLIST },
@@ -1128,7 +1258,7 @@ fun ZhangwuAppScreenContent(
                                 onClick = { currentEditingAsset = it; currentSubScreen = SubScreenType.EDIT_ASSET }
                             ) 
                         },
-                        filterRule = { asset, query -> asset.name.contains(query, ignoreCase = true) },
+                        filterRule = { asset, query -> AssetQuery.matchesQuery(asset, query) },
                         onBackClick = { currentSubScreen = null }
                     )
                     // 修复：添加BackHandler处理系统返回键
@@ -1177,11 +1307,27 @@ fun ZhangwuAppScreenContent(
                         assetsList = allAssets,
                         wishlistItems = wishes,
                         categoriesList = categoryList,
-                        onRestoreSuccess = { restoredAssets, restoredWishes, restoredCategories ->
-                            // 修复：真正写回数据库
-                            assetViewModel.restoreAllAssets(restoredAssets)
-                            wishViewModel.insertAll(restoredWishes)
-                            categoryViewModel.restoreCategories(restoredCategories)
+                        // 新增（v4）：带上新表数据，备份/恢复/云端上传才不丢
+                        subscriptionsList = subscriptions,
+                        consumablesList = consumables,
+                        loansList = loans,
+                        onRestoreSuccess = { data ->
+                            assetViewModel.restoreAllAssets(data.assets)
+                            wishViewModel.insertAll(data.wishlist)
+                            categoryViewModel.restoreCategories(data.categories)
+                            subscriptionViewModel.restoreAll(data.subscriptions)
+                            consumableViewModel.restoreAll(data.consumables)
+                            loanViewModel.restoreAll(data.loans)
+                        },
+                        // 新增（P6）：快照合并更新（单事务，不删已有记录）
+                        onApplyMerge = { plan ->
+                            scope.launch {
+                                runCatching {
+                                    SnapshotApplier(AppDatabase.getDatabase(context)).apply(plan)
+                                }.onFailure {
+                                    Toast.makeText(context, "合并失败：${it.message}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                     )
                     // 修复：添加BackHandler处理系统返回键
@@ -1210,6 +1356,66 @@ fun ZhangwuAppScreenContent(
                     BackHandler {
                         currentSubScreen = null
                     }
+                }
+            }
+            // 新增（P4）：提醒中心
+            SubScreenType.REMINDER_CENTER -> {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    ReminderCenterScreen(
+                        allAssets = allAssets,
+                        onBackClick = { currentSubScreen = null },
+                        onEditSubscription = { sub ->
+                            editingSubscription = sub
+                            currentSubScreen = SubScreenType.SUBSCRIPTION_EDIT
+                        },
+                        onEditConsumable = { con ->
+                            editingConsumable = con
+                            currentSubScreen = SubScreenType.CONSUMABLE_EDIT
+                        },
+                        onOpenAsset = { asset ->
+                            currentEditingAsset = asset
+                            currentSubScreen = SubScreenType.EDIT_ASSET
+                        }
+                    )
+                    BackHandler { currentSubScreen = null }
+                }
+            }
+            // 新增（P4）：订阅新增/编辑
+            SubScreenType.SUBSCRIPTION_EDIT -> {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    SubscriptionEditScreen(
+                        subscription = editingSubscription,
+                        onBackClick = { currentSubScreen = SubScreenType.REMINDER_CENTER },
+                        onSave = { sub ->
+                            subscriptionViewModel.save(sub)
+                            ReminderScheduler.checkNow(context)
+                        },
+                        onDelete = { sub ->
+                            subscriptionViewModel.delete(sub)
+                            ReminderScheduler.checkNow(context)
+                        },
+                        onBackAfterSave = { currentSubScreen = SubScreenType.REMINDER_CENTER }
+                    )
+                    BackHandler { currentSubScreen = SubScreenType.REMINDER_CENTER }
+                }
+            }
+            // 新增（P4）：耗材新增/编辑
+            SubScreenType.CONSUMABLE_EDIT -> {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    ConsumableEditScreen(
+                        consumable = editingConsumable,
+                        onBackClick = { currentSubScreen = SubScreenType.REMINDER_CENTER },
+                        onSave = { con ->
+                            consumableViewModel.save(con)
+                            ReminderScheduler.checkNow(context)
+                        },
+                        onDelete = { con ->
+                            consumableViewModel.delete(con)
+                            ReminderScheduler.checkNow(context)
+                        },
+                        onBackAfterSave = { currentSubScreen = SubScreenType.REMINDER_CENTER }
+                    )
+                    BackHandler { currentSubScreen = SubScreenType.REMINDER_CENTER }
                 }
             }
             null -> {
@@ -1333,9 +1539,18 @@ fun ZhangwuAppScreenContent(
 
         // ===================== 标签筛选（改造：和排序统一成底部面板，不再用居中对话框） =====================
         if (showFilterDialog) {
-            // 提取所有唯一标签
+            // 提取所有唯一标签 + 位置（新增 P1：位置筛选）
             val allTags = remember(allAssets) { allAssets.flatMap { it.tags }.distinct().sorted() }
             val tagsWithAll = remember(allTags) { listOf("全部") + allTags }
+            val allLocations = remember(allAssets) {
+                allAssets.map { it.location.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+            }
+            val locationOptions = remember(allLocations) {
+                listOf(AssetQuery.ALL, AssetQuery.NO_LOCATION) + allLocations
+            }
+            val statusOptions = remember {
+                listOf(AssetQuery.ALL, "服役中", "已退役", "已售出", "已送出", AssetQuery.BORROWED)
+            }
             ModalBottomSheet(
                 onDismissRequest = { showFilterDialog = false },
                 containerColor = MaterialTheme.colorScheme.surface
@@ -1351,13 +1566,65 @@ fun ZhangwuAppScreenContent(
                 ) {
                     // 面板标题（与排序面板同一套字号/粗细）
                     Text(
-                        "标签筛选",
+                        "筛选",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
+                    // 新增（P3）：状态筛选（含借出中）
                     Text(
-                        "按标签筛选资产",
+                        "状态筛选",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        statusOptions.forEach { st ->
+                            FilterChip(
+                                selected = selectedStatus == st,
+                                onClick = { selectedStatus = st },
+                                label = { Text(st) }
+                            )
+                        }
+                    }
+                    Text(
+                        "位置筛选",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    // 新增（P1）：按收纳位置筛选（全部 / 未填位置 / 具体位置）
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        locationOptions.forEach { loc ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable { selectedLocation = loc }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = selectedLocation == loc,
+                                    onClick = { selectedLocation = loc },
+                                    colors = RadioButtonDefaults.colors(
+                                        selectedColor = MaterialTheme.colorScheme.primary
+                                    )
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    if (loc == AssetQuery.NO_LOCATION) "未填位置" else loc,
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "标签筛选",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

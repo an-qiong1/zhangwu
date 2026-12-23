@@ -130,4 +130,68 @@ class BackupArchiveTest {
         assertEquals(uri, restored.assets[1].imageUri)
         assertTrue(File(dir, "thumb_same.jpg").exists())
     }
+
+    @Test
+    fun `v4备份带上订阅耗材借出 打包解包后不丢`() {
+        val dir = tempImagesDir()
+        val data = BackupData(
+            assets = listOf(Asset(id = 1, name = "机械键盘", location = "书房抽屉", acquisitionType = com.example.zhangwu.model.AcquisitionType.GIFTED)),
+            wishlist = emptyList(),
+            categories = listOf("数码"),
+            backupTime = "t",
+            subscriptions = listOf(
+                com.example.zhangwu.model.Subscription(
+                    id = 10, name = "音乐会员", amount = 15.0,
+                    cycle = com.example.zhangwu.model.BillingCycle.MONTHLY,
+                    nextDueDate = 1_800_000_000_000L
+                )
+            ),
+            consumables = listOf(
+                com.example.zhangwu.model.Consumable(
+                    id = 20, name = "滤芯",
+                    kind = com.example.zhangwu.model.ConsumableKind.CYCLE,
+                    cycleDays = 90, lastActionDate = 1_700_000_000_000L
+                )
+            ),
+            loans = listOf(
+                com.example.zhangwu.model.Loan(
+                    id = 30, assetId = 1, borrower = "张三", lendDate = 1_700_000_000_000L
+                )
+            )
+        )
+        val restored = BackupArchive.unpack(BackupArchive.pack(data, dir, gson), dir, gson)
+        assertEquals(1, restored.subscriptions.size)
+        assertEquals("音乐会员", restored.subscriptions[0].name)
+        assertEquals(15.0, restored.subscriptions[0].amount, 0.0001)
+        assertEquals(1, restored.consumables.size)
+        assertEquals(90, restored.consumables[0].cycleDays)
+        assertEquals(1, restored.loans.size)
+        assertEquals("张三", restored.loans[0].borrower)
+        assertEquals(1L, restored.loans[0].assetId)
+        assertEquals("书房抽屉", restored.assets[0].location)
+        assertEquals(com.example.zhangwu.model.AcquisitionType.GIFTED, restored.assets[0].acquisitionType)
+        assertEquals(4, restored.version)
+    }
+
+    @Test
+    fun `旧版v3备份解码后新字段有默认值且新列表为空`() {
+        val legacy = """
+            {
+              "version": 3,
+              "assets": [
+                {"id": 1, "name": "老资产", "purchasePrice": 88.0, "purchaseDate": 1700000000000, "expectedYears": 2, "category": "数码", "status": "服役中", "remark": "", "tags": []}
+              ],
+              "wishlist": [],
+              "categories": ["数码"],
+              "backupTime": "2026-01-01 00:00:00"
+            }
+        """.trimIndent()
+        val data = BackupArchive.decode(legacy, gson)
+        assertEquals(1, data.assets.size)
+        assertEquals("", data.assets[0].location)
+        assertEquals(com.example.zhangwu.model.AcquisitionType.PURCHASED, data.assets[0].acquisitionType)
+        assertTrue(data.subscriptions.isEmpty())
+        assertTrue(data.consumables.isEmpty())
+        assertTrue(data.loans.isEmpty())
+    }
 }

@@ -38,7 +38,8 @@ fun SettingScreen(
     onOpenBackupRestore: () -> Unit = {},
     onOpenFeedback: () -> Unit = {},
     onOpenReward: () -> Unit = {},
-    onRestoreSuccess: (List<Asset>, List<WishItem>, List<String>) -> Unit = { _, _, _ -> }
+    // 改造（v4）：恢复回调改为整包 BackupData（含订阅/耗材/借出）
+    onRestoreSuccess: (BackupData) -> Unit = {}
 ) {
     val context = LocalContext.current
     val extended = LocalExtendedColors.current

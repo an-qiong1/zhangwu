@@ -4,6 +4,30 @@ import androidx.compose.runtime.Immutable
 import com.example.zhangwu.database.AssetEntity
 import com.google.gson.reflect.TypeToken
 
+/** 新增：物品来源（DB 存 code，UI 显示中文） */
+enum class AcquisitionType(val code: String, val displayName: String) {
+    PURCHASED("purchased", "自购"),
+    GIFTED("gifted", "获赠"),
+    OTHER("other", "其他");
+
+    companion object {
+        fun fromCode(code: String?): AcquisitionType =
+            entries.firstOrNull { it.code == code } ?: PURCHASED
+
+        fun fromDisplay(text: String?): AcquisitionType =
+            entries.firstOrNull { it.displayName == text } ?: fromCode(text)
+    }
+}
+
+/** 资产状态取值（沿用中文入库）；新增「已送出」 */
+object AssetStatus {
+    const val SERVING = "服役中"
+    const val RETIRED = "已退役"
+    const val SOLD = "已售出"
+    const val GIFTED = "已送出"
+    val ALL = listOf(SERVING, RETIRED, SOLD, GIFTED)
+}
+
 /**
  * UI model for asset, compatible with existing composables.
  * Contains stored fields (purchasePrice, purchaseDate, expectedYears) and computed fields.
@@ -22,7 +46,11 @@ data class Asset(
     val remark: String = "",
     val imageUri: String? = null,
     val tags: List<String> = emptyList(),
-    val includeInSummary: Boolean = true // 是否计入资产总览的金额统计（单个卡片日均成本不受影响）
+    val includeInSummary: Boolean = true, // 是否计入资产总览的金额统计（单个卡片日均成本不受影响）
+    // 新增：收纳位置（空串=未填）
+    val location: String = "",
+    // 新增：来源（自购计支出；获赠不计支出，价格字段作估值）
+    val acquisitionType: AcquisitionType = AcquisitionType.PURCHASED
 ) {
     // 是否设置了预期使用年限
     val hasExpectedYears: Boolean
@@ -100,7 +128,9 @@ fun AssetEntity.toAsset(): Asset {
         remark = this.remark,
         imageUri = this.imageUri,
         tags = tags,
-        includeInSummary = this.includeInSummary
+        includeInSummary = this.includeInSummary,
+        location = this.location,
+        acquisitionType = AcquisitionType.fromCode(this.acquisitionType)
     )
 }
 
@@ -119,6 +149,8 @@ fun Asset.toAssetEntity(): AssetEntity {
         remark = this.remark,
         imageUri = this.imageUri,
         tags = tagsJson,
-        includeInSummary = this.includeInSummary
+        includeInSummary = this.includeInSummary,
+        location = this.location,
+        acquisitionType = this.acquisitionType.code
     )
 }

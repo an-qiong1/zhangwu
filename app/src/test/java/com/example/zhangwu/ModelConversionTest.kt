@@ -8,8 +8,15 @@ import com.example.zhangwu.model.Asset
 import com.example.zhangwu.model.WishItem
 import com.example.zhangwu.model.toAsset
 import com.example.zhangwu.model.toAssetEntity
+import com.example.zhangwu.model.toSubscription
+import com.example.zhangwu.model.toSubscriptionEntity
+import com.example.zhangwu.model.toConsumable
+import com.example.zhangwu.model.toConsumableEntity
+import com.example.zhangwu.model.toLoan
+import com.example.zhangwu.model.toLoanEntity
 import com.google.gson.reflect.TypeToken
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -175,7 +182,78 @@ class ModelConversionTest {
         assertEquals("未分类", data.assets[0].category)
         assertEquals("服役中", data.assets[0].status)
         assertEquals("老心愿", data.wishlist[0].name)
-        assertEquals(3, data.version)
+        assertEquals(4, data.version)
+        // 新增（v9）：老资产默认自购、无位置；三张新表为空
+        assertEquals("", data.assets[0].location)
+        assertEquals(com.example.zhangwu.model.AcquisitionType.PURCHASED, data.assets[0].acquisitionType)
+        assertTrue(data.subscriptions.isEmpty())
+        assertTrue(data.consumables.isEmpty())
+        assertTrue(data.loans.isEmpty())
+    }
+
+    @Test
+    fun `资产新字段 位置与来源 往返不丢`() {
+        val asset = entity().copy(
+            location = "主卧衣柜第2层",
+            acquisitionType = "gifted"
+        ).toAsset()
+        assertEquals("主卧衣柜第2层", asset.location)
+        assertEquals(com.example.zhangwu.model.AcquisitionType.GIFTED, asset.acquisitionType)
+
+        val back = asset.toAssetEntity()
+        assertEquals("主卧衣柜第2层", back.location)
+        assertEquals("gifted", back.acquisitionType)
+    }
+
+    @Test
+    fun `旧数据 acquisitionType 缺省或未知时按自购兜底`() {
+        assertEquals(
+            com.example.zhangwu.model.AcquisitionType.PURCHASED,
+            com.example.zhangwu.model.AcquisitionType.fromCode(null)
+        )
+        assertEquals(
+            com.example.zhangwu.model.AcquisitionType.PURCHASED,
+            com.example.zhangwu.model.AcquisitionType.fromCode("weird")
+        )
+    }
+
+    @Test
+    fun `订阅 耗材 借出 往返与计算属性正确`() {
+        // 订阅：季付 90 元 = 月均 30
+        val sub = com.example.zhangwu.model.Subscription(
+            id = 2, name = "云存储", amount = 90.0,
+            cycle = com.example.zhangwu.model.BillingCycle.QUARTERLY,
+            nextDueDate = 1_800_000_000_000L, remindDaysBefore = 5
+        )
+        assertEquals(30.0, sub.monthlyEquivalent, 0.0001)
+        assertEquals(360.0, sub.yearlyEquivalent, 0.0001)
+        assertEquals(sub, sub.toSubscriptionEntity().toSubscription())
+
+        // 耗材：周期型下次到期 = 上次更换 + 周期天数
+        val consumable = com.example.zhangwu.model.Consumable(
+            id = 3, name = "净水器滤芯",
+            kind = com.example.zhangwu.model.ConsumableKind.CYCLE,
+            cycleDays = 90, lastActionDate = 1_700_000_000_000L
+        )
+        assertEquals(1_700_000_000_000L + 90L * 86_400_000L, consumable.nextDueDate)
+        assertEquals(consumable, consumable.toConsumableEntity().toConsumable())
+
+        // 耗材：到期型直接取 expireDate
+        val expiring = com.example.zhangwu.model.Consumable(
+            id = 4, name = "隐形眼镜",
+            kind = com.example.zhangwu.model.ConsumableKind.EXPIRY,
+            expireDate = 1_750_000_000_000L
+        )
+        assertEquals(1_750_000_000_000L, expiring.nextDueDate)
+
+        // 借出：未归还 = 借出中；归还后不再借出中
+        val loan = com.example.zhangwu.model.Loan(
+            id = 5, assetId = 1, borrower = "张三", lendDate = 1_700_000_000_000L,
+            expectedReturnDate = 1_700_100_000_000L
+        )
+        assertFalse(loan.isReturned)
+        assertEquals(loan, loan.toLoanEntity().toLoan())
+        assertTrue(loan.copy(returnedDate = 1_700_200_000_000L).isReturned)
     }
 
     @Test

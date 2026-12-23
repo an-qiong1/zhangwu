@@ -5,6 +5,9 @@ import com.example.zhangwu.AppLog
 import com.example.zhangwu.database.AppDatabase
 import com.example.zhangwu.database.toWishItem
 import com.example.zhangwu.model.toAsset
+import com.example.zhangwu.model.toConsumable
+import com.example.zhangwu.model.toLoan
+import com.example.zhangwu.model.toSubscription
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -54,8 +57,12 @@ class AutoSyncHelper(private val context: Context) {
             val assets = db.assetDao().getAllAssets().first().map { it.toAsset() }
             val wishes = db.wishDao().getAllWishes().first().map { it.toWishItem() }
             val categories = db.categoryDao().getAllCategoryNames()
+            // 新增（v4）：新表也随自动上传进备份
+            val subscriptions = db.subscriptionDao().getAllOnce().map { it.toSubscription() }
+            val consumables = db.consumableDao().getAllOnce().map { it.toConsumable() }
+            val loans = db.loanDao().getAllOnce().map { it.toLoan() }
 
-            val fingerprint = SyncFingerprint.of(assets, wishes, categories)
+            val fingerprint = SyncFingerprint.of(assets, wishes, categories, subscriptions, consumables, loans)
             if (fingerprint == lastUploadedFingerprint) {
                 AppLog.d("AutoSync", "数据无变化，跳过上传")
                 return
@@ -64,7 +71,7 @@ class AutoSyncHelper(private val context: Context) {
             // 失败重试一次：后台切换时网络常有一两秒断档，重试能救回大部分偶发失败
             var lastError = ""
             repeat(MAX_UPLOAD_ATTEMPTS) { attempt ->
-                when (val r = syncManager.upload(assets, wishes, categories)) {
+                when (val r = syncManager.upload(assets, wishes, categories, subscriptions, consumables, loans)) {
                     is WebDavResult.Success -> {
                         lastUploadedFingerprint = fingerprint
                         AppLog.d("AutoSync", "自动上传成功")

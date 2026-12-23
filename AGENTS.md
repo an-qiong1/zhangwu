@@ -1,7 +1,7 @@
 ---
 type: config
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-12-23
 encoding: utf-8
 note: 掌物项目专属开发规范。上级规则见 C:\我的仓库\AGENTS.md，工作空间摆放见 C:\我的仓库\工作空间\AGENTS.md。
 ---
@@ -206,7 +206,7 @@ app/src/main/java/com/example/zhangwu/
 
 ## 9. 数据库与迁移规范（已发现真实缺陷，必须遵守）
 
-- `@Database(version=3, exportSchema=true)`，schema JSON 必须提交到 `app/schemas/`，改动 Entity 后必须同步导出。
+- `@Database(version=9, exportSchema=true)`（v1.5.0），schema JSON 必须提交到 `app/schemas/`，改动 Entity 后必须同步导出。
 - **每次改表结构必须写 Migration** 并加到 `.addMigrations(...)`；禁止只改 Entity 靠卸载重装掩盖。
 - **Migration SQL 里禁止硬编码 emoji/非 ASCII**：`MIGRATION_2_3` 的 `icon TEXT NOT NULL DEFAULT '\uFFFD?'` 就是 `❤️` 经 GBK 环境写坏的实例（用户看到的是问号）。真要存 emoji，用 Unicode 转义或纯 ASCII 默认值，代码侧再填。
 - 新迁移写完必须有升级路径测试（旧版 DB → 新版，数据不丢），别只测全新安装。
@@ -220,7 +220,7 @@ app/src/main/java/com/example/zhangwu/
 
 ## 11. 测试现状与要求
 
-- 当前单测只有 `SmokeTest.kt` 的 `assertEquals(2, 1+1)`，**等于没有测试**。
+- 2026-12-23 现状：纯 JVM 单测共 125 例（`FeatureExtensionTest` 等新增覆盖迁移、模型转换、备份 v4、统计口径、提醒规则、CSV、快照合并），全部通过。
 - 新增下列逻辑必须配单测（纯 JVM，不需要设备）：
   - `SmartAddParser` 的价格/名称/日期正则（覆盖淘宝/京东/拼多多文本样本）
   - 图片的 `filesDir/images/` 落盘与 zip 打包/解包（临时目录）
@@ -260,6 +260,7 @@ app/src/main/java/com/example/zhangwu/
 | 状态文字（text） | `#16A34A` / `#D97706` / `#DC2626` | `#4ADE80` / `#FDE68A` / `#FCA5A5` |
 | 状态填充（fill） | `#E9F7EE` / `#FBF4E3` / `#FCEAEA` | `#1E3327` / `#332B18` / `#33201F` |
 | 进度条/色块（bar） | `#15803D` / `#854D0E` / `#B91C1C` | `#4ADE80` / `#FDE68A` / `#FCA5A5` |
+| 已送出 / 获赠（statusGifted） | 字 `#475569` / 底 `#EEF2F6` | 字 `#CBD5E1` / 底 `#2A2F36` |
 
 ### 14.3 已否决的方案（别再提）
 
@@ -302,3 +303,10 @@ app/src/main/java/com/example/zhangwu/
 
 - 站在"内容优先"这一边：宁可少一个动效，不要多一处装饰。
 - 用户提出花哨需求时，先给一次"为什么可能不好"的判断和一个更稳的替代，再按用户最终决定执行。
+
+## 16. 功能扩展 v1.5.0（2026-12-23，已落地代码，方案见 `temp/zhangwu/功能扩展方案_20261223.md`）
+
+- **范围**：P0 数据底座（DB v9：assets 加 `location` / `acquisitionType`，新表 `subscriptions` / `consumables` / `loans`，备份 v4，`MIGRATION_8_9` 幂等）→ P1 物品来源（自购/获赠/其他）+ 已送出状态 + 收纳位置 → P2 统计页（`StatsCalculator` 纯 JVM + `StatsScreen` Canvas 自绘，底栏四页签：资产/统计/心愿单/设置）→ P3 借出登记（`LoanViewModel` + 编辑页借出卡 + 「借出中」筛选）→ P4 提醒中心（`ReminderRules` + `ReminderWorker` + WorkManager 本地通知，铃铛入口）→ P5 CSV 导出（`CsvExporter` 4 份 CSV zip，`=+-@` 前缀加 `'` 防公式注入）→ P6 电脑 Agent 数据接口（`DataSnapshot` + `SnapshotApplier` 合并导入 + `docs/DATA_SCHEMA.md` + `tools/zhangwu.py`）。
+- **口径**：支出仅 `自购` 按 `purchaseDate` 归期；回血仅 `已售出` 且有 `sellPrice` 按 `sellDate`；获赠/送出不计收支只计件数；订阅月均单列（月/季÷3/年÷12）；耗材 v1 不记价格。
+- **红线**：快照合并导入不删记录、不动图片、整份在一个事务里；快照 JSON 不含 `imageUri`；`tools/zhangwu.py` 只用 Python 标准库 + adb，`set` 只改本地快照，需 `push` 后在 App 确认才落库。
+- **验证状态**：`compileDebugKotlin`、`testDebugUnitTest`（125 例）、`assembleDebug` 已跑通；**真机 UI / 通知 / 8→9 覆盖安装迁移未验证**，装机前按第 12 节先完整备份。

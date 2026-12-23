@@ -8,8 +8,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 
 @Database(
-    entities = [AssetEntity::class, WishEntity::class, CategoryEntity::class],
-    version = 8,
+    entities = [
+        AssetEntity::class,
+        WishEntity::class,
+        CategoryEntity::class,
+        SubscriptionEntity::class,
+        ConsumableEntity::class,
+        LoanEntity::class
+    ],
+    version = 9,
     // 新增：导出 schema JSON 到 app/schemas/，作为改表与迁移校验的对照基线
     exportSchema = true
 )
@@ -17,6 +24,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun assetDao(): AssetDao
     abstract fun wishDao(): WishDao
     abstract fun categoryDao(): CategoryDao
+    // 新增（DB v9）：订阅 / 耗材 / 借出
+    abstract fun subscriptionDao(): SubscriptionDao
+    abstract fun consumableDao(): ConsumableDao
+    abstract fun loanDao(): LoanDao
 
     companion object {
         @Volatile
@@ -150,6 +161,87 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 版本 8 → 9 迁移：功能扩展（来源/位置 + 订阅/耗材/借出三张表）。
+         * - assets 加列 location（收纳位置）、acquisitionType（来源，纯 ASCII 默认 purchased）；
+         * - 新建 subscriptions / consumables / loans 三张表；
+         * - 兼容"夹生库"：列已存在时跳过 ADD COLUMN（沿用 7→8 的幂等写法）。
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "assets", "location", "TEXT NOT NULL DEFAULT ''")
+                addColumnIfMissing(db, "assets", "acquisitionType", "TEXT NOT NULL DEFAULT 'purchased'")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS subscriptions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        amount REAL NOT NULL,
+                        cycle TEXT NOT NULL,
+                        nextDueDate INTEGER NOT NULL,
+                        autoRenew INTEGER NOT NULL,
+                        remindDaysBefore INTEGER NOT NULL,
+                        category TEXT NOT NULL,
+                        note TEXT NOT NULL,
+                        isActive INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS consumables (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        kind TEXT NOT NULL,
+                        expireDate INTEGER,
+                        cycleDays INTEGER,
+                        lastActionDate INTEGER,
+                        remindDaysBefore INTEGER NOT NULL,
+                        note TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS loans (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        assetId INTEGER NOT NULL,
+                        borrower TEXT NOT NULL,
+                        lendDate INTEGER NOT NULL,
+                        expectedReturnDate INTEGER,
+                        returnedDate INTEGER,
+                        note TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        /** 幂等加列：列已存在就跳过，避免历史"夹生库"升级直接崩 */
+        private fun addColumnIfMissing(
+            db: SupportSQLiteDatabase,
+            table: String,
+            column: String,
+            definition: String
+        ) {
+            var exists = false
+            val cursor = db.query("PRAGMA table_info($table)")
+            try {
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == column) { exists = true; break }
+                }
+            } finally {
+                cursor.close()
+            }
+            if (!exists) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -157,7 +249,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "zhangwu_database"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .build()
                 INSTANCE = instance
                 instance

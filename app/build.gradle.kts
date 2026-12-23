@@ -19,8 +19,8 @@ configure<ApplicationExtension> {
         applicationId = "com.example.zhangwu"
         minSdk = 36
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.4.0"
+        versionCode = 5
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -87,6 +87,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.6.1")
     // 快速添加：ML Kit 中文离线 OCR（bundle 版自带模型，~10MB，已获用户同意）
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    // 新增（P4）：WorkManager 每日检查到期提醒（本地通知，不联网）
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.room.testing)

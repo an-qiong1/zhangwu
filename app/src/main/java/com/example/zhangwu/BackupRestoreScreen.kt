@@ -51,7 +51,13 @@ fun BackupRestoreScreen(
     assetsList: List<Asset>,
     wishlistItems: List<WishItem>,
     categoriesList: List<String>,
-    onRestoreSuccess: (List<Asset>, List<WishItem>, List<String>) -> Unit
+    // 新增（v4）：新表数据 + 整包恢复回调
+    subscriptionsList: List<com.example.zhangwu.model.Subscription> = emptyList(),
+    consumablesList: List<com.example.zhangwu.model.Consumable> = emptyList(),
+    loansList: List<com.example.zhangwu.model.Loan> = emptyList(),
+    onRestoreSuccess: (BackupData) -> Unit,
+    // 新增（P6）：快照合并更新回调（确认后执行）
+    onApplyMerge: (SnapshotMergePlan) -> Unit = {}
 ) {
     val context = LocalContext.current
     // 改造：改用全局 Gson 单例，不在每次进入页面时重复创建
@@ -75,6 +81,8 @@ fun BackupRestoreScreen(
     var pendingRestoreData by remember { mutableStateOf<BackupData?>(null) }
     // 本地导入恢复确认弹窗（与云端恢复共用同一套确认交互）
     var pendingLocalRestoreData by remember { mutableStateOf<BackupData?>(null) }
+    // 新增（P6）：快照合并计划预览
+    var pendingMergePlan by remember { mutableStateOf<SnapshotMergePlan?>(null) }
 
     // 同步状态变化时更新弹窗
     LaunchedEffect(syncState) {
@@ -113,7 +121,10 @@ fun BackupRestoreScreen(
             assets = assetsList,
             wishlist = wishlistItems,
             categories = categoriesList,
-            backupTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())
+            backupTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date()),
+            subscriptions = subscriptionsList,
+            consumables = consumablesList,
+            loans = loansList
         )
         try {
             val imagesDir = java.io.File(context.filesDir, "images")
@@ -154,6 +165,73 @@ fun BackupRestoreScreen(
             } finally {
                 delay(3000)
                 showLoadingDialog = false
+            }
+        }
+    }
+
+    // 新增（P5）：CSV 导出 launcher（zip 内含 4 份 CSV，UTF-8 BOM，Excel 直接打开）
+    val csvExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val bytes = CsvExporter.exportZipBytes(assetsList, subscriptionsList, consumablesList, loansList)
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            Toast.makeText(context, "CSV 已导出", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(context, "导出失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 新增（P6）：Agent 快照导出 launcher（JSON）
+    val snapshotExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val json = DataSnapshot.exportJson(
+                assets = assetsList,
+                categories = categoriesList,
+                wishes = wishlistItems,
+                subscriptions = subscriptionsList,
+                consumables = consumablesList,
+                loans = loansList,
+                appVersion = BuildConfig.VERSION_NAME
+            )
+            context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            Toast.makeText(context, "快照已导出", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(context, "导出失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // 新增（P6）：Agent 快照导入（合并更新）launcher
+    val snapshotImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                }
+                if (text.isNullOrBlank()) {
+                    Toast.makeText(context, "快照文件为空", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val snapshot = DataSnapshot.parseJson(text)
+                val plan = DataSnapshot.buildMergePlan(
+                    snapshot = snapshot,
+                    existingAssets = assetsList,
+                    existingWishes = wishlistItems,
+                    existingCategories = categoriesList,
+                    existingSubscriptions = subscriptionsList,
+                    existingConsumables = consumablesList,
+                    existingLoans = loansList
+                )
+                pendingMergePlan = plan
+            } catch (e: Exception) {
+                Toast.makeText(context, "快照解析失败：${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -207,6 +285,43 @@ fun BackupRestoreScreen(
                             tint = MaterialTheme.colorScheme.primary,
                             onClick = {
                                 importFileLauncher.launch(arrayOf("application/zip", "application/json", "application/octet-stream"))
+                            }
+                        )
+                    }
+                }
+
+                // ========== 导出给表格 / 电脑 Agent ==========
+                CommonSectionTitle("导出与协作")
+                CommonCard(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        CommonSettingRow(
+                            title = "导出 CSV 表格",
+                            subtitle = "资产/订阅/耗材/借出 4 份 CSV 打包，Excel 直接打开",
+                            icon = Icons.Default.Download,
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = {
+                                val fileName = "掌物CSV_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.CHINA).format(Date())}.zip"
+                                csvExportLauncher.launch(fileName)
+                            }
+                        )
+                        BackupSettingDivider()
+                        CommonSettingRow(
+                            title = "导出数据快照（给电脑 Agent）",
+                            subtitle = "zhangwu-snapshot.json，不含图片；配合 tools/zhangwu.py 使用",
+                            icon = Icons.Default.Download,
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = { snapshotExportLauncher.launch(DataSnapshot.FILE_NAME) }
+                        )
+                        BackupSettingDivider()
+                        CommonSettingRow(
+                            title = "导入快照（合并更新）",
+                            subtitle = "按 id 更新/新增，不删除已有记录、不动图片；导入前先预览确认",
+                            icon = Icons.Default.Upload,
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = {
+                                snapshotImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                             }
                         )
                     }
@@ -267,7 +382,7 @@ fun BackupRestoreScreen(
                                     Toast.makeText(context, "请先配置坚果云账号", Toast.LENGTH_SHORT).show()
                                     showWebDavConfigDialog = true
                                 } else {
-                                    webDavViewModel.upload(assetsList, wishlistItems, categoriesList)
+                                    webDavViewModel.upload(assetsList, wishlistItems, categoriesList, subscriptionsList, consumablesList, loansList)
                                 }
                             }
                         )
@@ -370,13 +485,14 @@ fun BackupRestoreScreen(
                     Text(
                         "将从坚果云恢复数据，覆盖当前所有内容。\n" +
                         "云端备份时间：${data.backupTime}\n" +
-                        "资产 ${data.assets.size} 项 / 心愿 ${data.wishlist.size} 项 / 分类 ${data.categories.size} 项"
+                        "资产 ${data.assets.size} 项 / 心愿 ${data.wishlist.size} 项 / 分类 ${data.categories.size} 项\n" +
+                        "订阅 ${data.subscriptions.size} 项 / 耗材 ${data.consumables.size} 项 / 借出 ${data.loans.size} 条"
                     )
                 },
                 confirmButton = {
                     Button(
                         onClick = {
-                            onRestoreSuccess(data.assets, data.wishlist, data.categories)
+                            onRestoreSuccess(data)
                             pendingRestoreData = null
                             Toast.makeText(context, "恢复成功", Toast.LENGTH_SHORT).show()
                         },
@@ -399,13 +515,14 @@ fun BackupRestoreScreen(
                     Text(
                         "将从本地备份恢复数据，覆盖当前所有内容。\n" +
                         "备份时间：${data.backupTime}\n" +
-                        "资产 ${data.assets.size} 项 / 心愿 ${data.wishlist.size} 项 / 分类 ${data.categories.size} 项"
+                        "资产 ${data.assets.size} 项 / 心愿 ${data.wishlist.size} 项 / 分类 ${data.categories.size} 项\n" +
+                        "订阅 ${data.subscriptions.size} 项 / 耗材 ${data.consumables.size} 项 / 借出 ${data.loans.size} 条"
                     )
                 },
                 confirmButton = {
                     Button(
                         onClick = {
-                            onRestoreSuccess(data.assets, data.wishlist, data.categories)
+                            onRestoreSuccess(data)
                             pendingLocalRestoreData = null
                             Toast.makeText(context, "恢复成功", Toast.LENGTH_SHORT).show()
                         },
@@ -414,6 +531,35 @@ fun BackupRestoreScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { pendingLocalRestoreData = null }) { Text("取消") }
+                }
+            )
+        }
+
+        // 新增（P6）：快照合并更新确认弹窗（只更新/新增，不删任何记录、不动图片）
+        pendingMergePlan?.let { plan ->
+            val summary = plan.summary
+            AlertDialog(
+                onDismissRequest = { pendingMergePlan = null },
+                title = { Text("确认合并更新") },
+                text = {
+                    Text(
+                        "将按 id 合并更新快照里的数据，不会删除任何已有记录，也不动图片。\n\n" +
+                        summary.toString() + "\n" +
+                        "资产：${plan.assets.updates.size + plan.assets.inserts.size} 条，心愿：${plan.wishes.updates.size + plan.wishes.inserts.size} 条，" +
+                        "订阅：${plan.subscriptions.updates.size + plan.subscriptions.inserts.size} 条，" +
+                        "耗材：${plan.consumables.updates.size + plan.consumables.inserts.size} 条，" +
+                        "借出：${plan.loans.updates.size + plan.loans.inserts.size} 条"
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        onApplyMerge(plan)
+                        pendingMergePlan = null
+                        Toast.makeText(context, "合并完成", Toast.LENGTH_SHORT).show()
+                    }) { Text("确认合并") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingMergePlan = null }) { Text("取消") }
                 }
             )
         }
@@ -526,10 +672,14 @@ private fun BackupSettingDivider() {
 }
 
 // ===================== 数据模型 =====================
+// 改造（v4）：补齐订阅 / 耗材 / 借出 三张新表；老备份缺这些字段时由 BackupArchive.decode 补空列表
 data class BackupData(
-    val version: Int = 3,
+    val version: Int = BackupArchive.CURRENT_VERSION,
     val assets: List<Asset>,
     val wishlist: List<WishItem>,
     val categories: List<String>,
-    val backupTime: String
+    val backupTime: String,
+    val subscriptions: List<com.example.zhangwu.model.Subscription> = emptyList(),
+    val consumables: List<com.example.zhangwu.model.Consumable> = emptyList(),
+    val loans: List<com.example.zhangwu.model.Loan> = emptyList()
 )

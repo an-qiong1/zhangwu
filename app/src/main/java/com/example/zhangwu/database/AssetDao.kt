@@ -8,6 +8,10 @@ interface AssetDao {
     @Query("SELECT * FROM assets ORDER BY purchaseDate DESC")
     fun getAllAssets(): Flow<List<AssetEntity>>
 
+    /** 新增：一次性读取（提醒 Worker 需拿资产名做借出逾期提示） */
+    @Query("SELECT * FROM assets ORDER BY purchaseDate DESC")
+    suspend fun getAllOnce(): List<AssetEntity>
+
     @Query("SELECT * FROM assets WHERE category = :category ORDER BY purchaseDate DESC")
     fun getAssetsByCategory(category: String): Flow<List<AssetEntity>>
 

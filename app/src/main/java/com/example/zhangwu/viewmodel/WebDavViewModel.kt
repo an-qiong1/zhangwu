@@ -56,10 +56,17 @@ class WebDavViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun upload(assets: List<Asset>, wishes: List<WishItem>, categories: List<String>) {
+    fun upload(
+        assets: List<Asset>,
+        wishes: List<WishItem>,
+        categories: List<String>,
+        subscriptions: List<com.example.zhangwu.model.Subscription> = emptyList(),
+        consumables: List<com.example.zhangwu.model.Consumable> = emptyList(),
+        loans: List<com.example.zhangwu.model.Loan> = emptyList()
+    ) {
         viewModelScope.launch {
             _syncState.value = SyncState.Syncing("正在上传到坚果云...")
-            when (val r = syncManager.upload(assets, wishes, categories)) {
+            when (val r = syncManager.upload(assets, wishes, categories, subscriptions, consumables, loans)) {
                 is WebDavResult.Success -> {
                     _lastSyncTime.value = syncManager.getLastSyncTime()
                     _syncState.value = SyncState.Success("上传成功")

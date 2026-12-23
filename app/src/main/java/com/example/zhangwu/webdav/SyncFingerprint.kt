@@ -1,6 +1,9 @@
 package com.example.zhangwu.webdav
 
 import com.example.zhangwu.model.Asset
+import com.example.zhangwu.model.Consumable
+import com.example.zhangwu.model.Loan
+import com.example.zhangwu.model.Subscription
 import com.example.zhangwu.model.WishItem
 
 /**
@@ -14,7 +17,15 @@ import com.example.zhangwu.model.WishItem
  */
 object SyncFingerprint {
 
-    fun of(assets: List<Asset>, wishes: List<WishItem>, categories: List<String>): String {
+    fun of(
+        assets: List<Asset>,
+        wishes: List<WishItem>,
+        categories: List<String>,
+        // 新增（v4）：订阅 / 耗材 / 借出 也参与指纹，改了这些也能触发自动上传
+        subscriptions: List<Subscription> = emptyList(),
+        consumables: List<Consumable> = emptyList(),
+        loans: List<Loan> = emptyList()
+    ): String {
         val sb = StringBuilder()
         assets.forEach {
             sb.append(it.id).append('|').append(it.name).append('|').append(it.purchasePrice)
@@ -24,6 +35,7 @@ object SyncFingerprint {
                 .append('|').append(it.remark).append('|').append(it.imageUri)
                 .append('|').append(it.tags.joinToString(","))
                 .append('|').append(it.includeInSummary)
+                .append('|').append(it.location).append('|').append(it.acquisitionType.code)
                 .append(';')
         }
         wishes.forEach {
@@ -34,6 +46,24 @@ object SyncFingerprint {
                 .append(';')
         }
         sb.append(categories.joinToString(","))
+        subscriptions.forEach {
+            sb.append(it.id).append('|').append(it.name).append('|').append(it.amount)
+                .append('|').append(it.cycle.code).append('|').append(it.nextDueDate)
+                .append('|').append(it.autoRenew).append('|').append(it.remindDaysBefore)
+                .append('|').append(it.category).append('|').append(it.note)
+                .append('|').append(it.isActive).append(';')
+        }
+        consumables.forEach {
+            sb.append(it.id).append('|').append(it.name).append('|').append(it.kind.code)
+                .append('|').append(it.expireDate).append('|').append(it.cycleDays)
+                .append('|').append(it.lastActionDate).append('|').append(it.remindDaysBefore)
+                .append('|').append(it.note).append('|').append(it.status.code).append(';')
+        }
+        loans.forEach {
+            sb.append(it.id).append('|').append(it.assetId).append('|').append(it.borrower)
+                .append('|').append(it.lendDate).append('|').append(it.expectedReturnDate)
+                .append('|').append(it.returnedDate).append('|').append(it.note).append(';')
+        }
         // 长度一起带上：单纯 hashCode 碰撞概率低，加长度几乎为零
         return "${sb.length}#${sb.toString().hashCode()}"
     }

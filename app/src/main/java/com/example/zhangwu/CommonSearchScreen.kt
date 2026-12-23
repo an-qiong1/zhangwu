@@ -42,7 +42,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 @Composable
 fun <T> CommonSearchScreen(
     title: String,
-    searchHint: String = "名称、分类、标签、备注",
+    searchHint: String = "名称、分类、标签、位置、备注",
     originalList: List<T>,
     itemKey: (T) -> Any,
     itemContent: @Composable (T) -> Unit,

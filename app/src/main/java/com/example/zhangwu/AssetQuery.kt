@@ -13,11 +13,20 @@ import androidx.compose.runtime.Immutable
 object AssetQuery {
     const val ALL = "全部"
 
-    /** 分类筛选 → 标签筛选 → 排序（升/降序），与主页列表完全同口径 */
+    /** 位置筛选里表示"未填位置"的哨兵值（因为空串不好当 chip 显示） */
+    const val NO_LOCATION = "未填位置"
+
+    /** 新增（P3）：状态筛选里表示"借出中"的哨兵值（不是资产状态，是借出登记派生出来的） */
+    const val BORROWED = "借出中"
+
+    /** 分类筛选 → 标签筛选 → 位置筛选 → 状态筛选 → 排序（升/降序），与主页列表完全同口径 */
     fun filterAndSort(
         assets: List<Asset>,
         category: String = ALL,
         tag: String = ALL,
+        location: String = ALL,
+        status: String = ALL,
+        borrowedAssetIds: Set<Int> = emptySet(),
         sortType: AssetSortType = AssetSortType.ADD_TIME,
         ascending: Boolean = false,
         now: Long = System.currentTimeMillis()
@@ -25,6 +34,20 @@ object AssetQuery {
         val filtered = assets
             .filter { category == ALL || it.category == category }
             .filter { tag == ALL || it.tags.contains(tag) }
+            .filter {
+                when (location) {
+                    ALL -> true
+                    NO_LOCATION -> it.location.isBlank()
+                    else -> it.location == location
+                }
+            }
+            .filter {
+                when (status) {
+                    ALL -> true
+                    BORROWED -> it.id in borrowedAssetIds
+                    else -> it.status == status
+                }
+            }
         val comparator = Comparator<Asset> { a, b ->
             sortKey(a, sortType, now).compareTo(sortKey(b, sortType, now))
         }
@@ -33,12 +56,14 @@ object AssetQuery {
 
     /**
      * 总览统计：数量按全部资产算；金额与日均成本只统计 includeInSummary=true 的资产。
-     * 已售出/已退役不影响计价口径（保持历史语义）。
+     * 已售出/已退役不影响计价口径（保持历史语义）；获赠物品按估值（purchasePrice）计入。
+     * 新增：已送出数量单独统计（不再混进已退役/已售出）。
      */
     fun summarize(assets: List<Asset>, now: Long = System.currentTimeMillis()): AssetSummary {
         var serving = 0
         var retired = 0
         var sold = 0
+        var gifted = 0
         var valueSum = 0.0
         var dailyCostSum = 0.0
         for (a in assets) {
@@ -46,6 +71,7 @@ object AssetQuery {
                 "服役中" -> serving++
                 "已退役" -> retired++
                 "已售出" -> sold++
+                "已送出" -> gifted++
             }
             if (a.includeInSummary) {
                 valueSum += a.purchasePrice
@@ -53,7 +79,18 @@ object AssetQuery {
                 if (days > 0) dailyCostSum += a.purchasePrice / days
             }
         }
-        return AssetSummary(serving, retired, sold, valueSum, dailyCostSum)
+        return AssetSummary(serving, retired, sold, valueSum, dailyCostSum, gifted)
+    }
+
+    /** 新增：资产搜索匹配规则（名称/分类/标签/位置/备注），与搜索页共用，便于单测 */
+    fun matchesQuery(asset: Asset, query: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return false
+        return asset.name.contains(q, ignoreCase = true) ||
+            asset.category.contains(q, ignoreCase = true) ||
+            asset.location.contains(q, ignoreCase = true) ||
+            asset.remark.contains(q, ignoreCase = true) ||
+            asset.tags.any { it.contains(q, ignoreCase = true) }
     }
 
     /** 排序键统一成 Double，升序取小到大，降序由 reversed() 处理（与改动前的 compareBy 等价） */
@@ -67,7 +104,8 @@ object AssetQuery {
             "服役中" -> 0.0
             "已退役" -> 1.0
             "已售出" -> 2.0
-            else -> 3.0
+            "已送出" -> 3.0
+            else -> 4.0
         }
         AssetSortType.SERVICE_DURATION -> asset.usedDays(now).toDouble()
         AssetSortType.VALUE -> asset.purchasePrice
@@ -81,5 +119,7 @@ data class AssetSummary(
     val retired: Int,
     val sold: Int,
     val totalValue: Double,
-    val totalDailyCost: Double
+    val totalDailyCost: Double,
+    // 新增：已送出数量（默认 0，老调用点不用改）
+    val gifted: Int = 0
 )

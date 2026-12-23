@@ -26,9 +26,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.zhangwu.model.AcquisitionType
 import com.example.zhangwu.model.Asset
+import com.example.zhangwu.model.AssetStatus
 import com.example.zhangwu.ui.theme.ButtonLabel
 import com.example.zhangwu.ui.theme.LocalExtendedColors
+import com.example.zhangwu.viewmodel.AssetViewModel
 import com.example.zhangwu.viewmodel.CategoryViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
@@ -51,9 +54,18 @@ fun AddAssetScreen(
     // 修复：添加CategoryViewModel实例，用于获取分类列表
     val categoryViewModel: CategoryViewModel = viewModel()
     val categoryList by categoryViewModel.categoryList.collectAsState()
+    // 新增：历史位置建议（取已有资产的收纳位置去重）
+    val assetViewModel: AssetViewModel = viewModel()
+    val allAssets by assetViewModel.allAssets.collectAsState(initial = emptyList())
+    val locationSuggestions = remember(allAssets) {
+        allAssets.map { it.location.trim() }.filter { it.isNotBlank() }.distinct()
+    }
     // ===================== 表单状态 =====================
     var assetImageUri by remember { mutableStateOf<Uri?>(null) }
     var assetName by remember { mutableStateOf("") }
+    // 新增：来源（自购/获赠/其他）与收纳位置
+    var acquisitionType by remember { mutableStateOf(AcquisitionType.PURCHASED) }
+    var location by remember { mutableStateOf("") }
     var purchasePrice by remember { mutableStateOf("") }
     var expectedYears by remember { mutableStateOf("") } // 留空=不设置
     var purchaseDate by remember { mutableStateOf("") }
@@ -100,7 +112,8 @@ fun AddAssetScreen(
     fun onDateSelected(date: Long): String = dateFormat.format(Date(date))
     // ===================== 表单保存 =====================
     fun saveAsset() {
-        if (assetName.isBlank() || purchasePrice.isBlank() || purchaseDate.isBlank()) {
+        val priceRequired = acquisitionType == AcquisitionType.PURCHASED
+        if (assetName.isBlank() || purchaseDate.isBlank() || (priceRequired && purchasePrice.isBlank())) {
             Toast.makeText(context, "请填写完整基础信息", Toast.LENGTH_SHORT).show()
             return
         }
@@ -110,13 +123,17 @@ fun AddAssetScreen(
             purchaseDate = dateFormat.parse(purchaseDate)?.time ?: System.currentTimeMillis(),
             expectedYears = expectedYears.toIntOrNull() ?: 0,
             status = assetStatus,
-            sellDate = if (assetStatus != "服役中") dateFormat.parse(sellDate)?.time else null,
-            sellPrice = if (assetStatus != "服役中") sellPrice.toDoubleOrNull() else null,
+            // 修复：处置时间留空时不再直接 parse 崩掉，解析失败按空处理
+            sellDate = if (assetStatus != AssetStatus.SERVING) runCatching { dateFormat.parse(sellDate)?.time }.getOrNull() else null,
+            // 改造：只有「已售出」才记售价；已送出/已退役不算收入
+            sellPrice = if (assetStatus == AssetStatus.SOLD) sellPrice.toDoubleOrNull() else null,
             remark = remark,
             imageUri = assetImageUri?.toString(),
             category = selectedCategory,
             tags = tags,
-            includeInSummary = includeInSummary
+            includeInSummary = includeInSummary,
+            location = location.trim(),
+            acquisitionType = acquisitionType
         )
         onSaveAsset(newAsset)
         Toast.makeText(context, "添加成功", Toast.LENGTH_SHORT).show()
@@ -222,17 +239,70 @@ fun AddAssetScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp)
             )
-            // 3. 购入价格
+            // 3. 来源选择（新增：自购 / 获赠 / 其他）
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text("物品来源", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AcquisitionType.entries.forEach { type ->
+                        FilterChip(
+                            selected = acquisitionType == type,
+                            onClick = { acquisitionType = type },
+                            label = { Text(type.displayName) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+            // 购入价格（获赠/其他改为「估值（选填）」，不计入花销支出）
             OutlinedTextField(
                 value = purchasePrice,
                 onValueChange = { purchasePrice = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("购入价格") },
+                label = { Text(if (acquisitionType == AcquisitionType.PURCHASED) "购入价格" else "估值（选填）") },
+                supportingText = if (acquisitionType != AcquisitionType.PURCHASED) {
+                    { Text("不计入花销支出，估值只用于资产总览", style = MaterialTheme.typography.bodySmall) }
+                } else null,
                 leadingIcon = { Text("¥", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp)
             )
+            // 新增：收纳位置（可手填，也可点历史位置快捷选择）
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = location,
+                    onValueChange = { location = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("收纳位置（选填）") },
+                    placeholder = { Text("如：主卧衣柜第2层") },
+                    leadingIcon = { Icon(Icons.Default.Place, null) },
+                    trailingIcon = if (location.isNotBlank()) {
+                        {
+                            IconButton(onClick = { location = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "清空位置")
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                val picks = locationSuggestions.filter { it != location }
+                if (picks.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        picks.forEach { loc ->
+                            AssistChip(onClick = { location = loc }, label = { Text(loc) })
+                        }
+                    }
+                }
+            }
             // 预期使用年限（可选）
             OutlinedTextField(
                 value = expectedYears,
@@ -331,13 +401,14 @@ fun AddAssetScreen(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("资产状态", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(
+                    // 改造：新增「已送出」状态，窄屏自动换行
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        StatusRadioButton("服役中", assetStatus) { assetStatus = it }
-                        StatusRadioButton("已退役", assetStatus) { assetStatus = it }
-                        StatusRadioButton("已售出", assetStatus) { assetStatus = it }
+                        AssetStatus.ALL.forEach { status ->
+                            StatusRadioButton(status, assetStatus) { assetStatus = it }
+                        }
                     }
                 }
             }
@@ -369,8 +440,8 @@ fun AddAssetScreen(
                     )
                 }
             }
-            // 6. 退役/售出补充信息
-            if (assetStatus != "服役中") {
+            // 6. 退役/售出/送出补充信息
+            if (assetStatus != AssetStatus.SERVING) {
                 CommonCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
@@ -379,12 +450,12 @@ fun AddAssetScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("售出/退役信息", style = MaterialTheme.typography.titleMedium)
+                        Text("售出/送出/退役信息", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(
                             value = sellDate,
                             onValueChange = { sellDate = it },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("售出/退役时间") },
+                            label = { Text("处置时间") },
                             // 修复：移除左侧无效日历图标，只保留右侧可点击图标
                             trailingIcon = {
                                 IconButton(onClick = { showSellDatePicker = true }) {
@@ -398,16 +469,26 @@ fun AddAssetScreen(
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp)
                         )
-                        OutlinedTextField(
-                            value = sellPrice,
-                            onValueChange = { sellPrice = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("售出价格") },
-                            leadingIcon = { Text("¥", color = MaterialTheme.colorScheme.onSurfaceVariant) }, // 修复：将美元符号替换为人民币符号
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
-                        )
+                        // 改造：只有已售出才填售价；送出/退役没有收入
+                        if (assetStatus == AssetStatus.SOLD) {
+                            OutlinedTextField(
+                                value = sellPrice,
+                                onValueChange = { sellPrice = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("售出价格") },
+                                leadingIcon = { Text("¥", color = MaterialTheme.colorScheme.onSurfaceVariant) }, // 修复：将美元符号替换为人民币符号
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                        if (assetStatus == AssetStatus.GIFTED) {
+                            Text(
+                                "送出不计收入；送给谁可以写在备注里",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -425,7 +506,8 @@ fun AddAssetScreen(
             Spacer(modifier = Modifier.height(12.dp))
         }
         // 8. 保存按钮（固定底部，不被遮挡）；必填未齐时禁用，走禁用档配色
-        val canSave = assetName.isNotBlank() && purchasePrice.isNotBlank() && purchaseDate.isNotBlank()
+        val canSave = assetName.isNotBlank() && purchaseDate.isNotBlank() &&
+            (acquisitionType != AcquisitionType.PURCHASED || purchasePrice.isNotBlank())
         Button(
             onClick = { saveAsset() },
             enabled = canSave,

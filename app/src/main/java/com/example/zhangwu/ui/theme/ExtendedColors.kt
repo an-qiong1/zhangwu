@@ -24,6 +24,8 @@ data class ExtendedColors(
     val statusRetired: StatusPair,
     // 已售出
     val statusSold: StatusPair,
+    // 新增：已送出 / 获赠（中性灰蓝档，区别于服役/退役/售出三色）
+    val statusGifted: StatusPair,
 
     // 第三级弱化文字：占位提示、不可用说明（次于 onSurfaceVariant）
     val onSurfaceTertiary: Color,
@@ -45,6 +47,7 @@ val LightExtendedColors = ExtendedColors(
     statusActive = StatusPair(text = Color(0xFF16A34A), fill = Color(0xFFE9F7EE), bar = Color(0xFF15803D)),
     statusRetired = StatusPair(text = Color(0xFFD97706), fill = Color(0xFFFBF4E3), bar = Color(0xFF854D0E)),
     statusSold = StatusPair(text = Color(0xFFDC2626), fill = Color(0xFFFCEAEA), bar = Color(0xFFB91C1C)),
+    statusGifted = StatusPair(text = Color(0xFF475569), fill = Color(0xFFEEF2F6), bar = Color(0xFF64748B)),
 
     onSurfaceTertiary = Color(0xFF6B7280),
 
@@ -61,6 +64,7 @@ val DarkExtendedColors = ExtendedColors(
     statusActive = StatusPair(text = Color(0xFF4ADE80), fill = Color(0xFF1E3327), bar = Color(0xFF4ADE80)),
     statusRetired = StatusPair(text = Color(0xFFFDE68A), fill = Color(0xFF332B18), bar = Color(0xFFFDE68A)),
     statusSold = StatusPair(text = Color(0xFFFCA5A5), fill = Color(0xFF33201F), bar = Color(0xFFFCA5A5)),
+    statusGifted = StatusPair(text = Color(0xFFCBD5E1), fill = Color(0xFF2A2F36), bar = Color(0xFF94A3B8)),
 
     onSurfaceTertiary = Color(0xFF9CA3AF),
 

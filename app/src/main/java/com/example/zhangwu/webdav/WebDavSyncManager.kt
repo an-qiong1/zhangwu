@@ -58,7 +58,11 @@ class WebDavSyncManager(private val context: Context) {
     suspend fun upload(
         assets: List<Asset>,
         wishes: List<WishItem>,
-        categories: List<String>
+        categories: List<String>,
+        // 新增（v4）：云端备份同步带上订阅 / 耗材 / 借出，避免恢复时丢新表
+        subscriptions: List<com.example.zhangwu.model.Subscription> = emptyList(),
+        consumables: List<com.example.zhangwu.model.Consumable> = emptyList(),
+        loans: List<com.example.zhangwu.model.Loan> = emptyList()
     ): WebDavResult<Unit> = withContext(Dispatchers.IO) {
         val config = getConfig()
         if (!config.isConfigured) {
@@ -68,7 +72,10 @@ class WebDavSyncManager(private val context: Context) {
             assets = assets,
             wishlist = wishes,
             categories = categories,
-            backupTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())
+            backupTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date()),
+            subscriptions = subscriptions,
+            consumables = consumables,
+            loans = loans
         )
         // 改造：打包成自包含 zip（含 images/ 图片）
         val imagesDir = File(context.filesDir, "images")

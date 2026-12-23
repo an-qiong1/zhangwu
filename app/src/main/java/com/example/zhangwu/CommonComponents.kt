@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
@@ -55,7 +56,11 @@ fun CommonPageTitle(
     showBackButton: Boolean = false,
     horizontalPadding: Dp = 16.dp,
     onSearchClick: () -> Unit = {},
-    onBackClick: () -> Unit = {}
+    onBackClick: () -> Unit = {},
+    // 新增（P4）：右侧铃铛入口，reminderCount > 0 时显示数量红点
+    showReminderIcon: Boolean = false,
+    reminderCount: Int = 0,
+    onReminderClick: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -87,8 +92,43 @@ fun CommonPageTitle(
             color = MaterialTheme.colorScheme.onBackground
         )
 
-        // 右侧：搜索图标或占位符
+        // 右侧：铃铛 > 搜索图标或占位符
         Spacer(modifier = Modifier.weight(1f)) // 占位符，将标题推到左侧
+        if (showReminderIcon) {
+            Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                IconButton(
+                    onClick = onReminderClick,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Notifications,
+                        contentDescription = "到期提醒",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                if (reminderCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 4.dp, end = 2.dp)
+                            .height(16.dp)
+                            .width(if (reminderCount > 9) 22.dp else 16.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (reminderCount > 99) "99+" else reminderCount.toString(),
+                            color = MaterialTheme.colorScheme.onError,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
         if (showSearchIcon) {
             IconButton(
                 onClick = onSearchClick,
@@ -101,7 +141,7 @@ fun CommonPageTitle(
                     modifier = Modifier.size(24.dp)
                 )
             }
-        } else {
+        } else if (!showReminderIcon) {
             Spacer(modifier = Modifier.width(48.dp)) // 占位符保持布局平衡
         }
     }
