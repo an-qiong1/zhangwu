@@ -4,8 +4,16 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,9 +26,15 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -35,9 +49,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -47,11 +63,13 @@ import com.example.zhangwu.model.ConsumableKind
 import com.example.zhangwu.model.ConsumableStatus
 import com.example.zhangwu.model.Subscription
 import com.example.zhangwu.ui.theme.LocalExtendedColors
+import com.example.zhangwu.ui.theme.Motion
 import com.example.zhangwu.viewmodel.ConsumableViewModel
 import com.example.zhangwu.viewmodel.LoanViewModel
 import com.example.zhangwu.viewmodel.SubscriptionViewModel
 
 /** 新增（P4）：提醒中心 —— 耗材到期 / 订阅扣费 / 借出逾期，统一按剩余天数升序 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ReminderCenterScreen(
     allAssets: List<Asset>,
@@ -124,12 +142,6 @@ fun ReminderCenterScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "到期前会在手机上本地提醒；订阅月均单独统计，不混入资产支出",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
@@ -145,15 +157,18 @@ fun ReminderCenterScreen(
                 }
             }
 
-            // 筛选 chips
+            // 筛选 chips（改造 P1-16：改用自定义 ReminderFilterChip，统一按压配色）
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("全部") })
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ReminderFilterChip(text = "全部", selected = filter == null, onClick = { filter = null })
                     ReminderKind.entries.forEach { kind ->
-                        FilterChip(
+                        ReminderFilterChip(
+                            text = kind.displayName,
                             selected = filter == kind,
-                            onClick = { filter = kind },
-                            label = { Text(kind.displayName) }
+                            onClick = { filter = kind }
                         )
                     }
                 }
@@ -174,7 +189,16 @@ fun ReminderCenterScreen(
                         item.daysLeft <= 1 -> ext.statusRetired
                         else -> ext.statusActive
                     }
-                    CommonCard(modifier = Modifier.fillMaxWidth()) {
+                    CommonCard(
+                        // 修复：与首页/心愿单同一套增删动画（淡入淡出 base 档，合拢/换位用弹簧）
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = Motion.tweenBase(),
+                                placementSpec = Motion.springMotion<IntOffset>(),
+                                fadeOutSpec = Motion.tweenBase()
+                            )
+                    ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 StatusBadge(
@@ -214,33 +238,40 @@ fun ReminderCenterScreen(
                                     ReminderKind.SUBSCRIPTION -> {
                                         val sub = subscriptions.firstOrNull { it.id == item.refId }
                                         if (sub != null) {
+                                            // 修复（P0-1）：删掉与「已续费」行为重复的「跳过本期」，只保留唯一主操作
                                             TextButton(onClick = {
                                                 subscriptionViewModel.renew(sub)
                                                 afterAction()
-                                            }) { Text("已续费") }
-                                            TextButton(onClick = {
-                                                subscriptionViewModel.renew(sub)
-                                                afterAction()
-                                            }) { Text("跳过本期") }
-                                            TextButton(onClick = { onEditSubscription(sub) }) { Text("编辑") }
-                                            TextButton(onClick = {
-                                                subscriptionViewModel.toggleActive(sub)
-                                                afterAction()
-                                            }) { Text("停用") }
+                                            }) { Text("已续费，进入下期") }
+                                            // 改造（P2-19）：编辑 / 停用收进溢出菜单，避免窄屏一行挤 4 个按钮
+                                            ReminderOverflowMenu(
+                                                items = listOf(
+                                                    OverflowAction("编辑") { onEditSubscription(sub) },
+                                                    OverflowAction("停用") {
+                                                        subscriptionViewModel.toggleActive(sub)
+                                                        afterAction()
+                                                    }
+                                                )
+                                            )
                                         }
                                     }
                                     ReminderKind.CONSUMABLE -> {
                                         val con = consumables.firstOrNull { it.id == item.refId }
                                         if (con != null) {
+                                            // 主操作保留不变；「已丢弃 / 编辑」收进溢出菜单（P2-19，操作语义不变）
                                             TextButton(onClick = {
                                                 consumableViewModel.markReplaced(con)
                                                 afterAction()
                                             }) { Text(if (con.kind == ConsumableKind.CYCLE) "已更换" else "已用完") }
-                                            TextButton(onClick = {
-                                                consumableViewModel.markFinished(con, discarded = true)
-                                                afterAction()
-                                            }) { Text("已丢弃") }
-                                            TextButton(onClick = { onEditConsumable(con) }) { Text("编辑") }
+                                            ReminderOverflowMenu(
+                                                items = listOf(
+                                                    OverflowAction("已丢弃") {
+                                                        consumableViewModel.markFinished(con, discarded = true)
+                                                        afterAction()
+                                                    },
+                                                    OverflowAction("编辑") { onEditConsumable(con) }
+                                                )
+                                            )
                                         }
                                     }
                                     ReminderKind.LOAN -> {
@@ -267,7 +298,7 @@ fun ReminderCenterScreen(
             if (subscriptions.isNotEmpty()) {
                 item {
                     Text(
-                        "全部订阅 ${subscriptions.size} 项（点一条可编辑）",
+                        "全部订阅 ${subscriptions.size} 项",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -275,7 +306,15 @@ fun ReminderCenterScreen(
                     )
                 }
                 items(subscriptions, key = { "sub-${it.id}" }) { sub ->
-                    CommonCard(modifier = Modifier.fillMaxWidth()) {
+                    CommonCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = Motion.tweenBase(),
+                                placementSpec = Motion.springMotion<IntOffset>(),
+                                fadeOutSpec = Motion.tweenBase()
+                            )
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -310,7 +349,7 @@ fun ReminderCenterScreen(
             if (consumables.isNotEmpty()) {
                 item {
                     Text(
-                        "全部耗材 ${consumables.size} 项（点一条可编辑）",
+                        "全部耗材 ${consumables.size} 项",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -318,7 +357,15 @@ fun ReminderCenterScreen(
                     )
                 }
                 items(consumables, key = { "con-${it.id}" }) { con ->
-                    CommonCard(modifier = Modifier.fillMaxWidth()) {
+                    CommonCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = Motion.tweenBase(),
+                                placementSpec = Motion.springMotion<IntOffset>(),
+                                fadeOutSpec = Motion.tweenBase()
+                            )
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -356,5 +403,73 @@ fun ReminderCenterScreen(
                 }
             }
         }
+    }
+}
+
+/** P2-19：提醒卡溢出菜单里的一项次要操作 */
+private class OverflowAction(val label: String, val onClick: () -> Unit)
+
+// 改造（P2-19）：三点溢出菜单，收纳提醒卡的次要操作，卡片上只留一个主操作
+@Composable
+private fun ReminderOverflowMenu(items: List<OverflowAction>) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = "更多操作",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            items.forEach { action ->
+                DropdownMenuItem(
+                    text = { Text(action.label) },
+                    onClick = {
+                        expanded = false
+                        action.onClick()
+                    }
+                )
+            }
+        }
+    }
+}
+
+// 改造（P1-16）：提醒中心筛选 chip —— 与统计页 PeriodChip / 首页分类胶囊同一套按压口径
+@Composable
+private fun ReminderFilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    // 选中实心主色按下换 primaryPressed，颜色过渡走 Motion.tweenFast() 120ms；未选中只保留 clickable 自带 ripple
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val extended = LocalExtendedColors.current
+    val targetBg = when {
+        selected && pressed -> extended.primaryPressed
+        selected -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val bg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = Motion.tweenFast(),
+        label = "reminderFilterChipBg"
+    )
+    Box(
+        modifier = Modifier
+            // 圆角按 DESIGN.md 筛选 chip 口径取半高 17dp
+            .clip(RoundedCornerShape(17.dp))
+            .height(34.dp)
+            .background(bg)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

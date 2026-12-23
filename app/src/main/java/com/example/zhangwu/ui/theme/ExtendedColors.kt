@@ -35,9 +35,10 @@ data class ExtendedColors(
     val disabledContainer: Color,
     val disabledBorder: Color,
 
-    // 主色按压档 / 禁用档
+    // 主色按压档 / 禁用档 / 主色浅底按压档（底栏选中项等 primaryContainer 底色按下用）
     val primaryPressed: Color,
-    val primaryDisabled: Color
+    val primaryDisabled: Color,
+    val primaryContainerPressed: Color
 )
 
 // ============ 浅色 ============
@@ -56,7 +57,8 @@ val LightExtendedColors = ExtendedColors(
     disabledBorder = Color(0xFFE5E6EB),
 
     primaryPressed = Color(0xFF0E4CD9),
-    primaryDisabled = Color(0xFFB5D0FF)
+    primaryDisabled = Color(0xFFB5D0FF),
+    primaryContainerPressed = Color(0xFFCFE0FF)
 )
 
 // ============ 深色 ============
@@ -73,7 +75,8 @@ val DarkExtendedColors = ExtendedColors(
     disabledBorder = Color(0xFF34383E),
 
     primaryPressed = Color(0xFF8FB8FF),
-    primaryDisabled = Color(0xFF3A5A86)
+    primaryDisabled = Color(0xFF3A5A86),
+    primaryContainerPressed = Color(0xFF163C94)
 )
 
 val LocalExtendedColors = staticCompositionLocalOf { LightExtendedColors }

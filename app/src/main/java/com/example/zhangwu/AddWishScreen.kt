@@ -125,7 +125,7 @@ fun AddWishScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "粘贴商品文本或购物截图，自动识别名称/价格/日期",
+                        "粘贴文本或截图，自动填表",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -169,7 +169,7 @@ fun AddWishScreen(
                         }
                     }
                     Text(
-                        text = "点击上传图片",
+                        text = "点击上传",
                         modifier = Modifier.padding(top = 8.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -190,6 +190,8 @@ fun AddWishScreen(
                 value = price,
                 onValueChange = { price = it },
                 label = { Text("目标价格") },
+                // 改造：补 ¥ 前缀，与资产表单价格框一致
+                leadingIcon = { Text("¥", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
@@ -199,10 +201,13 @@ fun AddWishScreen(
             // 目标日期
             OutlinedTextField(
                 value = targetDate,
-                onValueChange = { targetDate = it },
-                label = { Text("目标日期 (YYYY-MM-DD)") },
+                // 改造：日期只读，只能点右侧日历选择，不再允许手敲文本
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("目标日期 (yyyy-MM-dd)") },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
+                singleLine = true,
                 // 修复：添加右侧可点击日历图标，与添加资产页保持一致
                 trailingIcon = {
                     IconButton(onClick = { showTargetDatePicker = true }) {

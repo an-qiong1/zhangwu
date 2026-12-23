@@ -247,6 +247,22 @@ class FeatureExtensionTest {
         assertEquals(0.0, empty.expense, 0.001)
     }
 
+    // P2-17：统计页金额展示规则（整数值不带小数；非整数 ≥100 取整、<100 两位小数）
+    @Test
+    fun stats_formatAmount_rule() {
+        assertEquals("1000", StatsCalculator.formatAmount(1000.0))
+        assertEquals("100", StatsCalculator.formatAmount(100.0))
+        assertEquals("0", StatsCalculator.formatAmount(0.0))
+        assertEquals("25", StatsCalculator.formatAmount(25.0))
+        assertEquals("123", StatsCalculator.formatAmount(123.456))
+        assertEquals("15.50", StatsCalculator.formatAmount(15.5))
+        assertEquals("99.99", StatsCalculator.formatAmount(99.994))
+        // 99.996 先舍到 100.0，按 ≥100 规则显示整数，不出现 "100.00"
+        assertEquals("100", StatsCalculator.formatAmount(99.996))
+        assertEquals("-50.50", StatsCalculator.formatAmount(-50.5))
+        assertEquals("-123", StatsCalculator.formatAmount(-123.4))
+    }
+
     // ===================== P5：CsvExporter =====================
 
     @Test

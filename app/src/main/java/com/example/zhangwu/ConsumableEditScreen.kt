@@ -123,7 +123,8 @@ fun ConsumableEditScreen(
                         )
                         onBackAfterSave()
                     },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    // 修复（P1-9）：保存按钮高 52dp → 56dp，与资产/心愿表单一致（DESIGN.md 5 节）
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = MaterialTheme.shapes.medium,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,

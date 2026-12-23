@@ -57,6 +57,19 @@ data class StatsSnapshot(
  */
 object StatsCalculator {
 
+    /**
+     * 改造（P2-17）：统计页金额展示统一规则，与 Asset.price / ReminderRules.formatAmount 的"整数不带小数"风格对齐。
+     * 整数值不带小数；非整数时绝对值 ≥ 100 取整、< 100 保留两位小数。纯函数，便于单测。
+     */
+    fun formatAmount(value: Double): String {
+        if (value.isNaN() || value.isInfinite()) return "0"
+        if (value == value.toLong().toDouble()) return value.toLong().toString()
+        // 先四舍五入到分，避免 99.996 被格式化成 "100.00" 这类越档显示
+        val rounded = kotlin.math.round(value * 100.0) / 100.0
+        if (rounded == rounded.toLong().toDouble()) return rounded.toLong().toString()
+        return if (kotlin.math.abs(rounded) >= 100.0) "%.0f".format(rounded) else "%.2f".format(rounded)
+    }
+
     fun compute(
         assets: List<Asset>,
         subscriptions: List<Subscription>,

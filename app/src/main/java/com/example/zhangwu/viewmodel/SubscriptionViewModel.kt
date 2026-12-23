@@ -35,7 +35,7 @@ class SubscriptionViewModel(application: Application) : AndroidViewModel(applica
         dao.replaceAll(list.map { it.toSubscriptionEntity() })
     }
 
-    /** 已续费 / 跳过本期：扣费日前进一个周期（过期多期会自动追到未来） */
+    /** 已续费：扣费日前进一个周期（过期多期会自动追到未来） */
     fun renew(subscription: Subscription) = viewModelScope.launch {
         // 修复：扣费日是今天/未来时 advanceCycle 会原样返回导致「已续费」点了没反应，改用至少前进一期的算法
         val next = DateHelper.nextAfterRenewal(

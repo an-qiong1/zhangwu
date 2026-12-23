@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,87 +63,137 @@ fun CommonPageTitle(
     reminderCount: Int = 0,
     onReminderClick: () -> Unit = {}
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = horizontalPadding, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // 左侧：返回按钮或占位符
-        if (showBackButton) {
-            IconButton(
-                onClick = onBackClick,
-                modifier = Modifier.size(48.dp) // 统一图标按钮大小
+    // 修复（P1-7）：有返回键时拆成「图标行 + 标题行」两行——
+    // 返回键和右侧图标在上方一行，标题单独一行从 horizontalPadding（默认 16dp）起排，
+    // 二级页标题左边缘因此与一级页标题对齐，不再被 48dp 返回键往右挤。
+    // 无返回键的一级页保持原单行布局不变。
+    if (showBackButton) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding)
+        ) {
+            // 第一行：返回键 + 右侧功能图标
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        } else {
-            // 修复：移除左侧占位符，让标题左对齐到16dp位置，与卡片左侧边框对齐
-        }
-
-        // 标题（和资产页掌物字样完全一致）
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-
-        // 右侧：铃铛 > 搜索图标或占位符
-        Spacer(modifier = Modifier.weight(1f)) // 占位符，将标题推到左侧
-        if (showReminderIcon) {
-            Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 IconButton(
-                    onClick = onReminderClick,
-                    modifier = Modifier.size(48.dp)
+                    onClick = onBackClick,
+                    modifier = Modifier.size(48.dp) // 统一图标按钮大小
                 ) {
                     Icon(
-                        Icons.Default.Notifications,
-                        contentDescription = "到期提醒",
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
                         tint = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.size(24.dp)
                     )
                 }
-                if (reminderCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 4.dp, end = 2.dp)
-                            .height(16.dp)
-                            .width(if (reminderCount > 9) 22.dp else 16.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.error),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (reminderCount > 99) "99+" else reminderCount.toString(),
-                            color = MaterialTheme.colorScheme.onError,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.weight(1f))
+                PageTitleTrailingActions(
+                    showReminderIcon = showReminderIcon,
+                    reminderCount = reminderCount,
+                    onReminderClick = onReminderClick,
+                    showSearchIcon = showSearchIcon,
+                    onSearchClick = onSearchClick
+                )
+            }
+            // 第二行：标题（左边缘与一级页标题同一条 16dp 基线）
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 修复：移除左侧占位符，让标题左对齐到16dp位置，与卡片左侧边框对齐
+            // 标题（和资产页掌物字样完全一致）
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            // 右侧：铃铛 > 搜索图标或占位符
+            Spacer(modifier = Modifier.weight(1f)) // 占位符，将标题推到左侧
+            PageTitleTrailingActions(
+                showReminderIcon = showReminderIcon,
+                reminderCount = reminderCount,
+                onReminderClick = onReminderClick,
+                showSearchIcon = showSearchIcon,
+                onSearchClick = onSearchClick
+            )
+            if (!showReminderIcon && !showSearchIcon) {
+                Spacer(modifier = Modifier.width(48.dp)) // 占位符保持布局平衡
             }
         }
-        if (showSearchIcon) {
+    }
+}
+
+// 标题栏右侧功能图标（铃铛 + 搜索），单行/两行两种标题布局共用，保证样式一致
+@Composable
+private fun PageTitleTrailingActions(
+    showReminderIcon: Boolean,
+    reminderCount: Int,
+    onReminderClick: () -> Unit,
+    showSearchIcon: Boolean,
+    onSearchClick: () -> Unit
+) {
+    if (showReminderIcon) {
+        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             IconButton(
-                onClick = onSearchClick,
-                modifier = Modifier.size(48.dp) // 统一图标按钮大小
+                onClick = onReminderClick,
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
-                    Icons.Filled.Search,
-                    contentDescription = "搜索",
+                    Icons.Default.Notifications,
+                    contentDescription = "到期提醒",
                     tint = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.size(24.dp)
                 )
             }
-        } else if (!showReminderIcon) {
-            Spacer(modifier = Modifier.width(48.dp)) // 占位符保持布局平衡
+            if (reminderCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 4.dp, end = 2.dp)
+                        .height(16.dp)
+                        .width(if (reminderCount > 9) 22.dp else 16.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (reminderCount > 99) "99+" else reminderCount.toString(),
+                        color = MaterialTheme.colorScheme.onError,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+    if (showSearchIcon) {
+        IconButton(
+            onClick = onSearchClick,
+            modifier = Modifier.size(48.dp) // 统一图标按钮大小
+        ) {
+            Icon(
+                Icons.Filled.Search,
+                contentDescription = "搜索",
+                tint = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }
@@ -273,10 +324,11 @@ fun StatusBadge(
 ) {
     Row(
         modifier = modifier
-            .height(24.dp)
+            // 修复：固定 height(24.dp) 时文字换行会被裁掉，改为最小高度 24dp、内容多时可长高
+            .heightIn(min = 24.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(status.fill)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {

@@ -74,27 +74,15 @@ fun WishScreen(
             )
 
             if (wishes.isEmpty()) {
-                // 空状态
+                // 改造（P1-8）：空状态改用统一的 CommonEmptyState（64dp 弱化灰图标），与资产页同款
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Favorite,
-                            contentDescription = null,
-                            modifier = Modifier.size(80.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "还没有心愿，去添加一个吧",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    CommonEmptyState(
+                        icon = Icons.Default.Favorite,
+                        text = "还没有心愿"
+                    )
                 }
             } else {
                 LazyColumn(
@@ -263,6 +251,8 @@ fun WishCard(
     CommonCard(
         modifier = modifier
             .fillMaxWidth()
+            // 修复：先按卡片圆角裁剪再挂点击，水波纹四角不再溢出成方角
+            .clip(MaterialTheme.shapes.large)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -316,10 +306,11 @@ fun WishCard(
                             contentScale = ContentScale.Crop
                         )
                     } else {
+                        // 改造（P1-15）：无图占位统一走弱化灰，状态色只留给状态胶囊，与资产卡（ZhangwuAppScreen）一致
                         Icon(
                             Icons.Default.Favorite,
                             contentDescription = "心愿",
-                            tint = statusPair.text,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(48.dp)
                         )
                     }
@@ -345,7 +336,9 @@ fun WishCard(
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (wish.targetDate.isNotEmpty() && wish.targetDate != "null") {
+                    // 改造（P2-22）：已核对新增/编辑/快照/备份/电脑脚本各写入路径都不会产出字符串 "null"，
+                    // 去掉历史遗留的 != "null" 兜底，无目标日期统一存空串
+                    if (wish.targetDate.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             "目标日期 ${wish.targetDate}",

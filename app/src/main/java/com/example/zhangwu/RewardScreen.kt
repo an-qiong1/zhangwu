@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.zhangwu.ui.theme.LocalDarkTheme
 import com.example.zhangwu.ui.theme.ZhangwuTheme
 import java.io.File
 import java.io.OutputStream
@@ -43,6 +44,8 @@ fun RewardScreen(
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    // 修复（P1-13）：深色模式禁用阴影（DESIGN.md 2.1），放大弹窗阴影按深浅切换
+    val dark = LocalDarkTheme.current
 
     // 本地图片资源（请确保drawable中存在对应图片）
     val wechatQrRes = R.drawable.wechat_reward_qr // 微信收款码资源ID
@@ -174,26 +177,7 @@ fun RewardScreen(
                     onDownloadClick = { saveQrToGallery(alipayQrRes, false) },
                     modifier = Modifier.padding(top = 12.dp)
                 )
-
-                // 权限提示（Android 13+，图标 + 纯文字，不用 emoji）
-                Row(
-                    modifier = Modifier.padding(top = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        Icons.Default.Warning,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Android 13+需授予相册写入权限才能保存图片",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                // 移除：常驻权限提示（保存失败时已有 Toast 兜底）
             }
         }
 
@@ -210,7 +194,8 @@ fun RewardScreen(
                     modifier = Modifier
                         .fillMaxWidth(0.95f) // 优化弹窗宽度
                         .fillMaxHeight(0.85f), // 优化弹窗高度
-                    elevation = CardDefaults.cardElevation(4.dp) // 与展示卡统一阴影档位
+                    // 修复（P1-13）：深色去阴影，浅色保留轻阴影
+                    elevation = CardDefaults.cardElevation(defaultElevation = if (dark) 0.dp else 4.dp)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),

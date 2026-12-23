@@ -159,19 +159,13 @@ fun FeedbackScreen(
                     .height(56.dp),
                 shape = MaterialTheme.shapes.medium,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    // 修复（P1-14）：显式补主按钮文字色，与其它主按钮一致
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
                 Text("一键提交反馈", fontWeight = FontWeight.Bold)
             }
-
-            // 邮箱提示
-            Text(
-                "将自动唤起邮箱，收件人已自动填写，点击发送即可",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
         }
     }
 

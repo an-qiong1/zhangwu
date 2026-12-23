@@ -65,7 +65,6 @@ fun SubscriptionEditScreen(
     var nextDueDate by remember {
         mutableStateOf(DateHelper.formatDate(subscription?.nextDueDate ?: DateHelper.todayStart()))
     }
-    var autoRenew by remember { mutableStateOf(subscription?.autoRenew ?: true) }
     var remindDaysBefore by remember { mutableStateOf((subscription?.remindDaysBefore ?: 3).toString()) }
     var category by remember { mutableStateOf(subscription?.category ?: "") }
     var note by remember { mutableStateOf(subscription?.note ?: "") }
@@ -106,7 +105,7 @@ fun SubscriptionEditScreen(
                                 amount = amount.toDoubleOrNull() ?: 0.0,
                                 cycle = cycle,
                                 nextDueDate = due,
-                                autoRenew = autoRenew,
+                                // 改造（P0-6）：表单撤下「自动续费」开关，这里不再覆盖 autoRenew，保留库里原值（新订阅走模型默认）
                                 remindDaysBefore = (remindDaysBefore.toIntOrNull() ?: 3).coerceAtLeast(0),
                                 category = category.trim(),
                                 note = note.trim(),
@@ -115,7 +114,8 @@ fun SubscriptionEditScreen(
                         )
                         onBackAfterSave()
                     },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    // 修复（P1-9）：保存按钮高 52dp → 56dp，与资产/心愿表单一致（DESIGN.md 5 节）
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = MaterialTheme.shapes.medium,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -184,14 +184,7 @@ fun SubscriptionEditScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp)
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("自动续费", style = MaterialTheme.typography.bodyLarge)
-                Switch(checked = autoRenew, onCheckedChange = { autoRenew = it })
-            }
+            // 改造（P0-6）：撤下「自动续费」开关（v1 不做自动续费；字段仍保留在模型/数据库/备份/CSV）
             OutlinedTextField(
                 value = remindDaysBefore,
                 onValueChange = { remindDaysBefore = it },

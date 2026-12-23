@@ -1,8 +1,12 @@
 package com.example.zhangwu
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.zhangwu.model.Asset
 import com.example.zhangwu.model.Subscription
+import com.example.zhangwu.ui.theme.LocalExtendedColors
+import com.example.zhangwu.ui.theme.Motion
 import java.time.LocalDate
 
 /**
@@ -104,7 +110,7 @@ fun StatsScreen(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = { showRuleDialog = true }) {
-                    Text("口径说明", style = MaterialTheme.typography.bodySmall)
+                    Text("口径说明", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -138,7 +144,7 @@ fun StatsScreen(
             item {
                 CommonEmptyState(
                     icon = Icons.Default.BarChart,
-                    text = "还没有可统计的数据，先去添加资产或订阅吧"
+                    text = "还没有可统计的数据"
                 )
             }
         } else {
@@ -156,13 +162,13 @@ fun StatsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            MoneyColumn("支出", "¥${"%.2f".format(snapshot.expense)}", MaterialTheme.colorScheme.onSurface)
-                            MoneyColumn("回血", "¥${"%.2f".format(snapshot.income)}", MaterialTheme.colorScheme.primary)
-                            MoneyColumn("净支出", "¥${"%.2f".format(snapshot.netExpense)}", MaterialTheme.colorScheme.onSurface)
+                            MoneyColumn("支出", "¥${StatsCalculator.formatAmount(snapshot.expense)}", MaterialTheme.colorScheme.onSurface)
+                            MoneyColumn("回血", "¥${StatsCalculator.formatAmount(snapshot.income)}", MaterialTheme.colorScheme.primary)
+                            MoneyColumn("净支出", "¥${StatsCalculator.formatAmount(snapshot.netExpense)}", MaterialTheme.colorScheme.onSurface)
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            "获赠 ${snapshot.giftedIn} 件 · 送出 ${snapshot.giftedOut} 件（不计收支）",
+                            "获赠 ${snapshot.giftedIn} · 送出 ${snapshot.giftedOut}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -180,31 +186,26 @@ fun StatsScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            "活跃订阅 ${snapshot.subscriptionActiveCount} 项 · 月均 ¥${"%.2f".format(snapshot.subscriptionMonthly)}",
+                            "活跃订阅 ${snapshot.subscriptionActiveCount} 项 · 月均 ¥${StatsCalculator.formatAmount(snapshot.subscriptionMonthly)}",
                             style = MaterialTheme.typography.bodyLarge
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "订阅单独统计，不混入上面的资产支出",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
-            // 近 12 个月支出柱状图（Canvas 自绘，不引图表库）
+            // 支出柱状图（Canvas 自绘，不引图表库）：月视图近 12 个月，年视图所选年 1~12 月
             item {
                 val barColor = MaterialTheme.colorScheme.primary
                 CommonCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         val maxAmount = snapshot.monthlyBars.maxOfOrNull { it.amount } ?: 0.0
+                        // 修复（P0-3）：标题随视图切换，年视图画的是所选年 1~12 月，不再写死"近 12 个月"
                         Text(
-                            "近 12 个月支出",
+                            if (yearly) "${year} 年支出" else "近 12 个月支出",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            if (maxAmount > 0) "峰值 ¥${"%.2f".format(maxAmount)}" else "这 12 个月还没有自购支出",
+                            if (maxAmount > 0) "峰值 ¥${StatsCalculator.formatAmount(maxAmount)}" else "这 12 个月还没有自购支出",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -258,22 +259,39 @@ fun StatsScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            // 新增（P0-4）：标注口径，占比只累加自购支出，不含获赠估值与售出回血
+                            Text(
+                                "仅统计自购支出",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Spacer(modifier = Modifier.height(12.dp))
                             snapshot.categoryShares.forEach { share ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        share.category,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.width(72.dp),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                // 改造（P2-18）：分类名与金额改弹性宽度，分类名占满剩余空间、超长才省略
+                                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            share.category,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            "¥${StatsCalculator.formatAmount(share.amount)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .fillMaxWidth()
                                             .height(8.dp)
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -286,14 +304,6 @@ fun StatsScreen(
                                                 .background(barColor)
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        "¥${"%.0f".format(share.amount)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.width(56.dp),
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.End
-                                    )
                                 }
                             }
                         }
@@ -321,11 +331,9 @@ fun StatsScreen(
             title = { Text("统计口径") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("· 支出：只算「自购」资产，按购入日期归到当月/当年", style = MaterialTheme.typography.bodyMedium)
-                    Text("· 回血：只算「已售出」且填了售价的资产，按售出日期归期", style = MaterialTheme.typography.bodyMedium)
-                    Text("· 净支出 = 支出 − 回血", style = MaterialTheme.typography.bodyMedium)
-                    Text("· 获赠、送出不算收入也不算支出，只统计件数；获赠资产的估值只计入资产总览", style = MaterialTheme.typography.bodyMedium)
-                    Text("· 订阅按月均单独统计（月=金额，季=金额÷3，年=金额÷12），不混入资产支出", style = MaterialTheme.typography.bodyMedium)
+                    Text("· 支出只算自己买的，回血只算卖掉的", style = MaterialTheme.typography.bodyMedium)
+                    Text("· 获赠、送人只算件数，不算钱", style = MaterialTheme.typography.bodyMedium)
+                    Text("· 订阅按月均另算，不掺进支出", style = MaterialTheme.typography.bodyMedium)
                 }
             },
             confirmButton = {
@@ -337,14 +345,25 @@ fun StatsScreen(
 
 @Composable
 private fun PeriodChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    // 统一按压口径（与首页分类胶囊/底栏一致）：选中态按下换 primaryPressed，过渡走 Fast 档 120ms
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val extended = LocalExtendedColors.current
+    val targetBg = when {
+        selected && pressed -> extended.primaryPressed
+        selected -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val bg by animateColorAsState(targetValue = targetBg, animationSpec = Motion.tweenFast(), label = "periodChipBg")
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceVariant
+            .background(bg)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick
             )
-            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Text(
@@ -397,7 +416,7 @@ private fun RankCard(title: String, items: List<RankItem>, valuePrefix: String =
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        "$valuePrefix${"%.2f".format(item.value)}$valueSuffix",
+                        "$valuePrefix${StatsCalculator.formatAmount(item.value)}$valueSuffix",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )

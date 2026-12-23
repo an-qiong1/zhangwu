@@ -178,7 +178,7 @@ fun AddAssetScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "粘贴商品文本或购物截图，自动识别名称/价格/日期",
+                        "粘贴文本或截图，自动填表",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -222,7 +222,7 @@ fun AddAssetScreen(
                         }
                     }
                     Text(
-                        text = "点击上传图片",
+                        text = "点击上传",
                         modifier = Modifier.padding(top = 8.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -257,14 +257,15 @@ fun AddAssetScreen(
                     }
                 }
             }
-            // 购入价格（获赠/其他改为「估值（选填）」，不计入花销支出）
+            // 修复：提示精简为一句（口径说明放进统计页口径弹窗）
+            // 购入价格（获赠/其他改为「估值（选填）」，不计入支出）
             OutlinedTextField(
                 value = purchasePrice,
                 onValueChange = { purchasePrice = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(if (acquisitionType == AcquisitionType.PURCHASED) "购入价格" else "估值（选填）") },
                 supportingText = if (acquisitionType != AcquisitionType.PURCHASED) {
-                    { Text("不计入花销支出，估值只用于资产总览", style = MaterialTheme.typography.bodySmall) }
+                    { Text("不计入总支出", style = MaterialTheme.typography.bodySmall) }
                 } else null,
                 leadingIcon = { Text("¥", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -309,7 +310,6 @@ fun AddAssetScreen(
                 onValueChange = { expectedYears = it.filter { c -> c.isDigit() } },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("预期使用年限（选填）") },
-                supportingText = { Text("留空则不计算日均成本和进度", style = MaterialTheme.typography.bodySmall) },
                 trailingIcon = { Text("年", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
@@ -377,7 +377,9 @@ fun AddAssetScreen(
             // 5. 购买时间
             OutlinedTextField(
                 value = purchaseDate,
-                onValueChange = { purchaseDate = it },
+                // 改造：日期只读，只能点右侧日历选择，不再允许手敲文本
+                onValueChange = {},
+                readOnly = true,
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("购买时间 (yyyy-MM-dd)") },
                 // 修复：移除左侧无效日历图标，只保留右侧可点击图标
@@ -428,7 +430,7 @@ fun AddAssetScreen(
                         Text("参与资产总览统计", style = MaterialTheme.typography.titleMedium)
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            "关闭后不计入总资产价值与日均总成本（卡片自身仍显示）",
+                            "只影响总览统计",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -453,7 +455,9 @@ fun AddAssetScreen(
                         Text("售出/送出/退役信息", style = MaterialTheme.typography.titleMedium)
                         OutlinedTextField(
                             value = sellDate,
-                            onValueChange = { sellDate = it },
+                            // 改造：日期只读，只能点右侧日历选择，不再允许手敲文本
+                            onValueChange = {},
+                            readOnly = true,
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("处置时间") },
                             // 修复：移除左侧无效日历图标，只保留右侧可点击图标
@@ -484,7 +488,7 @@ fun AddAssetScreen(
                         }
                         if (assetStatus == AssetStatus.GIFTED) {
                             Text(
-                                "送出不计收入；送给谁可以写在备注里",
+                                "不计收入",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
