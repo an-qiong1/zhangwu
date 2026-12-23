@@ -130,6 +130,22 @@ class FeatureExtensionTest {
     }
 
     @Test
+    fun nextAfterRenewal_alwaysAdvancesAtLeastOneCycle() {
+        // 今天扣费：已续费 -> 下个月今天（旧实现会原样返回，点了没反应）
+        val dueToday = DateHelper.nextAfterRenewal(date("2026-12-23"), BillingCycle.MONTHLY, date("2026-12-23"))
+        assertEquals("2027-01-23", DateHelper.formatDate(dueToday))
+        // 未来扣费：按原扣费日顺延一个周期
+        val dueFuture = DateHelper.nextAfterRenewal(date("2026-12-30"), BillingCycle.MONTHLY, date("2026-12-23"))
+        assertEquals("2027-01-30", DateHelper.formatDate(dueFuture))
+        // 已过期：从今天起算一个周期
+        val overdue = DateHelper.nextAfterRenewal(date("2026-11-10"), BillingCycle.MONTHLY, date("2026-12-23"))
+        assertEquals("2027-01-23", DateHelper.formatDate(overdue))
+        // 年末跨年 + 季度
+        val quarter = DateHelper.nextAfterRenewal(date("2026-12-31"), BillingCycle.QUARTERLY, date("2026-12-23"))
+        assertEquals("2027-03-31", DateHelper.formatDate(quarter))
+    }
+
+    @Test
     fun buildReminders_filtersAndSortsByDaysLeft() {
         val today = date("2026-12-23")
         val subs = listOf(

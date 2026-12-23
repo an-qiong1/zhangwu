@@ -7,18 +7,20 @@
 
 ```
 App「设置 → 备份与恢复 → 导出数据快照（给电脑 Agent）」
-        │  用系统文件选择器保存到 下载/zhangwu-snapshot.json
+        │  用系统文件选择器保存到 下载/掌物备份/（或 下载/）zhangwu-snapshot.json
         ▼
-电脑：tools/zhangwu.py pull            # 从手机下载目录拉回来
+电脑：tools/zhangwu.py pull            # 扫描 下载/掌物备份 与 下载 两处，取最新的 zhangwu-snapshot*.json 拉回本地
       tools/zhangwu.py validate         # 校验格式
       tools/zhangwu.py audit            # 体检：缺位置/缺年限/到期/逾期/重复……
       tools/zhangwu.py list --type assets
       tools/zhangwu.py set --id 3 --type assets --set location=书房抽屉 --set expectedYears=3
       tools/zhangwu.py set --add --type assets --set name=台灯 --set purchasePrice=199 --set category=家具
-      tools/zhangwu.py push              # 推回手机 下载/zhangwu-snapshot.json
+      tools/zhangwu.py push              # 同时推到手机 下载/zhangwu-snapshot.json 与 下载/掌物备份/zhangwu-snapshot.json
         ▼
-App「备份与恢复 → 导入快照（合并更新）」→ 选文件 → 看摘要「将更新 X 条 · 新增 Y 条 · 忽略 Z 条」→ 确认
+App「备份与恢复 → 导入快照（合并更新）」→ 选文件（下载 里的那份）→ 看摘要「将更新 X 条 · 新增 Y 条 · 忽略 Z 条」→ 确认
 ```
+
+- `--file` 指定电脑本地快照路径，`pull`/`set`/`push`/`validate`/`audit`/`list` 都生效；不传默认仓库目录下 `zhangwu-snapshot.json`。
 
 - 手机连电脑并开启 USB 调试（`adb devices` 能看到设备）。脚本只调用 `adb` 和 Python 标准库。
 - 导入是**合并更新**，整份计划在**单个数据库事务**里执行，失败整体回滚：
@@ -146,8 +148,8 @@ App「备份与恢复 → 导入快照（合并更新）」→ 选文件 → 看
 
 | 命令 | 作用 |
 |---|---|
-| `pull [--output FILE]` | 从手机 `下载/zhangwu-snapshot.json` 拉取到电脑 |
-| `push [--input FILE]` | 把电脑上的快照推到手机 `下载/zhangwu-snapshot.json`（之后在 App 里点「导入快照」确认） |
+| `pull [--output FILE]` | 扫描手机 `下载/掌物备份/` 与 `下载/` 两处，取最新 `zhangwu-snapshot*.json` 拉取到电脑（默认覆盖 `--file` 指定的本地文件） |
+| `push [--input FILE]` | 校验通过后把快照同时推到手机 `下载/zhangwu-snapshot.json` 和 `下载/掌物备份/zhangwu-snapshot.json`（之后在 App 里点「导入快照」确认） |
 | `validate` | 校验 schemaVersion、枚举、日期、数值、id 重复；有错退出码 1 |
 | `audit` | 体检并输出建议：缺收纳位置、缺年限、价格为 0、默认分类、订阅/耗材已到期、借出逾期、重名 |
 | `list --type TYPE [--filter 关键词]` | 列出一个类型的记录（assets / wishes / subscriptions / consumables / loans） |

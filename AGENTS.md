@@ -220,7 +220,7 @@ app/src/main/java/com/example/zhangwu/
 
 ## 11. 测试现状与要求
 
-- 2026-12-23 现状：纯 JVM 单测共 125 例（`FeatureExtensionTest` 等新增覆盖迁移、模型转换、备份 v4、统计口径、提醒规则、CSV、快照合并），全部通过。
+- 2026-12-23 现状：纯 JVM 单测共 126 例（`FeatureExtensionTest` 等新增覆盖迁移、模型转换、备份 v4、统计口径、提醒规则、CSV、快照合并、订阅续费顺延），全部通过。
 - 新增下列逻辑必须配单测（纯 JVM，不需要设备）：
   - `SmartAddParser` 的价格/名称/日期正则（覆盖淘宝/京东/拼多多文本样本）
   - 图片的 `filesDir/images/` 落盘与 zip 打包/解包（临时目录）
@@ -309,4 +309,8 @@ app/src/main/java/com/example/zhangwu/
 - **范围**：P0 数据底座（DB v9：assets 加 `location` / `acquisitionType`，新表 `subscriptions` / `consumables` / `loans`，备份 v4，`MIGRATION_8_9` 幂等）→ P1 物品来源（自购/获赠/其他）+ 已送出状态 + 收纳位置 → P2 统计页（`StatsCalculator` 纯 JVM + `StatsScreen` Canvas 自绘，底栏四页签：资产/统计/心愿单/设置）→ P3 借出登记（`LoanViewModel` + 编辑页借出卡 + 「借出中」筛选）→ P4 提醒中心（`ReminderRules` + `ReminderWorker` + WorkManager 本地通知，铃铛入口）→ P5 CSV 导出（`CsvExporter` 4 份 CSV zip，`=+-@` 前缀加 `'` 防公式注入）→ P6 电脑 Agent 数据接口（`DataSnapshot` + `SnapshotApplier` 合并导入 + `docs/DATA_SCHEMA.md` + `tools/zhangwu.py`）。
 - **口径**：支出仅 `自购` 按 `purchaseDate` 归期；回血仅 `已售出` 且有 `sellPrice` 按 `sellDate`；获赠/送出不计收支只计件数；订阅月均单列（月/季÷3/年÷12）；耗材 v1 不记价格。
 - **红线**：快照合并导入不删记录、不动图片、整份在一个事务里；快照 JSON 不含 `imageUri`；`tools/zhangwu.py` 只用 Python 标准库 + adb，`set` 只改本地快照，需 `push` 后在 App 确认才落库。
-- **验证状态**：`compileDebugKotlin`、`testDebugUnitTest`（125 例）、`assembleDebug` 已跑通；**真机 UI / 通知 / 8→9 覆盖安装迁移未验证**，装机前按第 12 节先完整备份。
+- **验证状态（2026-12-23 真机实测，小米 13 / Android 16，debug 包覆盖安装 1.4.0→1.5.0）**：
+  - `compileDebugKotlin`、`testDebugUnitTest`（126 例）、`assembleDebug` 已跑通。
+  - 真机已验证：覆盖安装 + DB 8→9 迁移（37 件资产/6 心愿/9 分类/43 图完好）；首页/统计页/设置页；提醒中心（添加订阅→本地通知→续费→下次扣费日顺延，添加耗材→已用完）；编辑/添加资产页（物品来源、收纳位置、已送出状态、借出登记卡→登记借出→卡片「借出中 · 借给谁」徽标→铃铛红点→逾期提醒卡→已归还→历史借出）；首页筛选面板（已送出 / 借出中 chips、位置筛选）；CSV 导出（4 份 CSV 带 BOM/CRLF）；快照导出 + `tools/zhangwu.py` pull/validate/audit/set/push + App 内导入快照合并更新；WebDAV 上传（清掉测试数据后重新上传成功）。
+  - 真机发现并修复的 3 个 bug：①订阅「已续费」在扣费日=今天时不前进 → `DateHelper.nextAfterRenewal` 至少前进一期；②提醒中心/添加订阅/添加耗材缺状态栏与导航栏安全区 → 补 `statusBarsPadding` / `navigationBarsPadding`；③耗材「已用完」被 `markReplaced(EXPIRY)` 清空到期日 → 改为标 `FINISHED`。
+  - 未验证：本地整包备份导出/导入（v4）、旧版备份恢复、耗材「周期更换」类型、借出中要处置/送人的确认弹窗；真机 UI 仍以手动验收为准。

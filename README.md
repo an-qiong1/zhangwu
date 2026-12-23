@@ -54,7 +54,7 @@
 - Gson / 自包含 zip 备份归档
 - WorkManager（本地定时提醒，仅本机通知，不联网）
 - Python 3 标准库 + adb（电脑端数据脚本 `tools/zhangwu.py`）
-- 纯 JVM 单测 125 例（JUnit + Robolectric + 协程测试），`./gradlew testDebugUnitTest` 可跑
+- 纯 JVM 单测 126 例（JUnit + Robolectric + 协程测试），`./gradlew testDebugUnitTest` 可跑
 
 ---
 

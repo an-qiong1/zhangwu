@@ -63,6 +63,16 @@ object DateHelper {
     /** 新增：把已过期的到期日按周期滚动到未来（打开 App 时调用） */
     fun rollForward(dueDate: Long, cycle: BillingCycle, todayMs: Long): Long =
         advanceCycle(dueDate, cycle, todayMs)
+
+    /**
+     * 修复：点「已续费 / 跳过本期」后的下次扣费日。
+     * 必须至少前进一个周期——不能用 advanceCycle（扣费日 = 今天或未来时会原样返回，点按钮没反应）。
+     * 从 max(原扣费日, 今天) 起加一个周期，月底日期安全（plusMonths 自动落到月末）。
+     */
+    fun nextAfterRenewal(dueMs: Long, cycle: BillingCycle, todayMs: Long): Long {
+        val base = maxOf(toLocalDate(dueMs), toLocalDate(todayMs))
+        return toMillis(base.plusMonths(cycle.months.toLong()))
+    }
 }
 
 /** 新增：提醒类型 */

@@ -18,8 +18,10 @@ import sys
 from datetime import date, datetime, timedelta
 
 DEFAULT_FILE = "zhangwu-snapshot.json"
-REMOTE_DIR = "/sdcard/Download"
-REMOTE_FILE = REMOTE_DIR + "/" + DEFAULT_FILE
+# App 用系统文件选择器保存，默认会记住上次用过的目录（通常是 下载/掌物备份），两处都找
+REMOTE_DIRS = ["/sdcard/Download/掌物备份", "/sdcard/Download"]
+REMOTE_FILE = "/sdcard/Download/zhangwu-snapshot.json"
+REMOTE_BACKUP_FILE = "/sdcard/Download/掌物备份/zhangwu-snapshot.json"
 SCHEMA_VERSION = 1
 TYPES = ["assets", "wishes", "subscriptions", "consumables", "loans"]
 
@@ -442,19 +444,31 @@ def cmd_ensure_category(args):
 # ---------------- pull / push ----------------
 
 def cmd_pull(args):
-    out = args.output or DEFAULT_FILE
-    # 优先拉下载目录里最新的 zhangwu-snapshot*.json
-    ls = adb(["shell", "ls", "-t", REMOTE_DIR + "/zhangwu-snapshot*.json"], serial=args.device)
+    out = args.output or args.file
+    # 在两个候选目录里找最新的 zhangwu-snapshot*.json
+    candidates = []
+    for d in REMOTE_DIRS:
+        ls = adb(["shell", "ls", "-t", d + "/zhangwu-snapshot*.json 2>/dev/null"], serial=args.device)
+        if ls.returncode == 0 and ls.stdout.strip():
+            candidates.extend(line.strip() for line in ls.stdout.strip().splitlines() if line.strip())
     remote = None
-    if ls.returncode == 0 and ls.stdout.strip():
-        remote = ls.stdout.strip().splitlines()[0].strip()
+    best_mtime = None
+    for path in candidates:
+        st = adb(["shell", "stat", "-c", "%Y", path], serial=args.device)
+        try:
+            mtime = int(st.stdout.strip())
+        except Exception:
+            mtime = 0
+        if best_mtime is None or mtime > best_mtime:
+            best_mtime = mtime
+            remote = path
     if not remote:
-        remote = REMOTE_FILE
+        remote = REMOTE_BACKUP_FILE
     r = adb(["pull", remote, out], serial=args.device)
     if r.returncode != 0:
         print(r.stdout)
         print(r.stderr)
-        die("adb pull 失败：确认手机已连电脑并开启 USB 调试，且 App 已导出过快照到 下载/%s" % DEFAULT_FILE)
+        die("adb pull 失败：确认手机已连电脑并开启 USB 调试，且 App 已导出过快照（默认在 下载/掌物备份/zhangwu-snapshot.json）")
     print("已拉取 %s -> %s" % (remote, out))
 
 
@@ -467,13 +481,15 @@ def cmd_push(args):
         for e in errors:
             print("  - " + e)
         sys.exit(1)
-    r = adb(["push", src, REMOTE_FILE], serial=args.device)
-    if r.returncode != 0:
-        print(r.stdout)
-        print(r.stderr)
-        die("adb push 失败：确认手机已连电脑并开启 USB 调试")
-    print("已推送 -> 手机 %s" % REMOTE_FILE)
-    print("下一步：在 App「设置 → 备份与恢复 → 导入快照（合并更新）」选择这个文件并确认。")
+    # 推两份：下载根目录 + 掌物备份目录（App 的导入选择器可能停在其中任意一个）
+    for dst in (REMOTE_FILE, REMOTE_BACKUP_FILE):
+        r = adb(["push", src, dst], serial=args.device)
+        if r.returncode != 0:
+            print(r.stdout)
+            print(r.stderr)
+            die("adb push 失败：确认手机已连电脑并开启 USB 调试")
+        print("已推送 -> 手机 %s" % dst)
+    print("下一步：在 App「设置 → 备份与恢复 → 导入快照（合并更新）」选择 zhangwu-snapshot.json 并确认。")
 
 
 # ---------------- 入口 ----------------

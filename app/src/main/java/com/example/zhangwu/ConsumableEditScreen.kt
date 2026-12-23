@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,12 +79,16 @@ fun ConsumableEditScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            CommonPageTitle(title = if (isEdit) "编辑耗材" else "添加耗材", showBackButton = true, onBackClick = onBackClick)
+            // 修复：真机实测标题栏与状态栏重叠，顶部补状态栏安全区
+            Column(modifier = Modifier.statusBarsPadding()) {
+                CommonPageTitle(title = if (isEdit) "编辑耗材" else "添加耗材", showBackButton = true, onBackClick = onBackClick)
+            }
         },
         bottomBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Button(

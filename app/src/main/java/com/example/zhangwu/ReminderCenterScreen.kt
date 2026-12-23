@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -97,11 +98,14 @@ fun ReminderCenterScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            CommonPageTitle(
-                title = "提醒中心",
-                showBackButton = true,
-                onBackClick = onBackClick
-            )
+            // 修复：真机实测标题栏与状态栏重叠，顶部补状态栏安全区
+            Column(modifier = Modifier.statusBarsPadding()) {
+                CommonPageTitle(
+                    title = "提醒中心",
+                    showBackButton = true,
+                    onBackClick = onBackClick
+                )
+            }
         }
     ) { innerPadding ->
         LazyColumn(

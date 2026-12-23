@@ -37,12 +37,13 @@ class ConsumableViewModel(application: Application) : AndroidViewModel(applicati
         dao.replaceAll(list.map { it.toConsumableEntity() })
     }
 
-    /** 已更换：周期耗材把上次更换日改为今天，下次到期日自动顺延 */
+    /** 已处理（提醒卡/列表的快捷按钮）：周期耗材=已更换（上次更换日改今天，下次到期自动顺延）；保质期耗材=已用完（停用保留记录） */
+    // 修复：真机实测到期类点「已用完」被当成清空到期日，记录还留着"使用中"且没日期，改为标记已用完
     fun markReplaced(consumable: Consumable) = viewModelScope.launch {
         val today = DateHelper.todayStart()
         val updated = when (consumable.kind) {
             ConsumableKind.CYCLE -> consumable.copy(lastActionDate = today)
-            ConsumableKind.EXPIRY -> consumable.copy(expireDate = null)
+            ConsumableKind.EXPIRY -> consumable.copy(status = ConsumableStatus.FINISHED)
         }
         dao.update(updated.toConsumableEntity())
     }
