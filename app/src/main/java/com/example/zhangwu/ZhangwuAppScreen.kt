@@ -2,10 +2,10 @@ package com.example.zhangwu
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,8 +103,6 @@ import com.example.zhangwu.model.toConsumable
 import com.example.zhangwu.viewmodel.SubscriptionViewModel
 import com.example.zhangwu.viewmodel.ConsumableViewModel
 import com.example.zhangwu.viewmodel.LoanViewModel
-import com.example.zhangwu.database.AppDatabase
-import com.example.zhangwu.database.SnapshotApplier
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.activity.compose.BackHandler
@@ -139,8 +137,15 @@ enum class SubScreenType {
     CONSUMABLE_EDIT
 }
 
-// 页面级转场：横移/滑入滑出走 Slow 档；淡入淡出走 Base 档（档位与曲线见 Motion.kt）
-private val SubScreenTransitionSpec = tween<IntOffset>(Motion.SlowMs, easing = Motion.FadeEasing)
+// 页面级转场：整屏横移走 Motion 的页面位移规格（Slow 档 tween）；淡入淡出各自的规格见 Motion.tweenFast/tweenBase
+private val SubScreenTransitionSpec = Motion.pageSlide()
+
+// 修复：提醒中心的订阅/耗材编辑页是二级子页，返回提醒中心时之前被当成"进入子页"播放，动画方向和其他页相反
+private fun SubScreenType?.navDepth(): Int = when (this) {
+    null -> 0
+    SubScreenType.SUBSCRIPTION_EDIT, SubScreenType.CONSUMABLE_EDIT -> 2
+    else -> 1
+}
 
 @Composable
 fun ZhangwuAppScreen(
@@ -173,22 +178,30 @@ fun HorizontalScrollableCategoryBar(
             val interactionSource = remember { MutableInteractionSource() }
             val pressed by interactionSource.collectIsPressedAsState()
             val extended = LocalExtendedColors.current
-            val container = when {
+            val targetContainer = when {
                 isSelected && pressed -> extended.primaryPressed
                 isSelected -> MaterialTheme.colorScheme.primary
                 else -> Color.Transparent
             }
+            val container by animateColorAsState(
+                targetValue = targetContainer,
+                animationSpec = Motion.tweenFast(),
+                label = "categoryChipBg"
+            )
 
             Row(
                 modifier = Modifier
-                    .clip(MaterialTheme.shapes.large) // 风格改造：使用大圆角
+                    // 改造（P1-11）：分类标签按规范收成 34dp 高、17dp 半高圆角
+                    .clip(RoundedCornerShape(17.dp))
+                    .height(34.dp)
                     .background(container)
                     .clickable(
                         interactionSource = interactionSource,
                         indication = LocalIndication.current,
                         onClick = { onCategorySelect(category) }
                     )
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     category,
@@ -203,7 +216,7 @@ fun HorizontalScrollableCategoryBar(
 
 // 新增：统计结果改用 AssetQuery.AssetSummary（原私有 AssetStats 已抽到 AssetQuery.kt，便于单测）
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ItemCard(
     asset: Asset,
@@ -256,6 +269,8 @@ fun ItemCard(
     CommonCard(
         modifier = modifier
             .fillMaxWidth()
+            // 修复：先按卡片圆角裁剪再挂点击，水波纹四角不再溢出成方角
+            .clip(MaterialTheme.shapes.large)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
@@ -379,65 +394,48 @@ fun ItemCard(
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
+                        // 修复：总天数与状态徽标原来挤在同一行，加了物品来源徽标后宽度不够把「服役中」截断；
+                        // 改为上下两行 + FlowRow 自动换行，并按用户要求卡片上不再展示物品来源
+                        Text(
+                            "已用 ${usedDays}/${totalDays} 天",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                "已用 ${usedDays}/${totalDays} 天",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // 新增：获赠/其他来源徽标
-                                if (asset.acquisitionType != com.example.zhangwu.model.AcquisitionType.PURCHASED) {
-                                    StatusBadge(
-                                        label = asset.acquisitionType.displayName,
-                                        status = extended.statusGifted,
-                                        showDot = false
-                                    )
-                                }
-                                // 新增：借出中徽标
-                                if (activeLoanBorrower != null) {
-                                    StatusBadge(
-                                        label = "借出中 · $activeLoanBorrower",
-                                        status = extended.statusRetired,
-                                        showDot = false
-                                    )
-                                }
+                            // 借出中徽标
+                            if (activeLoanBorrower != null) {
                                 StatusBadge(
-                                    label = asset.status,
-                                    status = statusPair
+                                    label = "借出中 · $activeLoanBorrower",
+                                    // 修复（P0-2）：借出中不是退役，改用中性灰蓝档，不再套退役橙
+                                    status = extended.statusGifted,
+                                    showDot = false
                                 )
                             }
+                            StatusBadge(
+                                label = asset.status,
+                                status = statusPair
+                            )
                         }
                     } else {
                         // ===== 未设置年限：只显示状态 =====
                         Spacer(modifier = Modifier.height(10.dp))
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (asset.acquisitionType != com.example.zhangwu.model.AcquisitionType.PURCHASED) {
-                                StatusBadge(
-                                    label = asset.acquisitionType.displayName,
-                                    status = extended.statusGifted,
-                                    showDot = false
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                            }
                             if (activeLoanBorrower != null) {
                                 StatusBadge(
                                     label = "借出中 · $activeLoanBorrower",
-                                    status = extended.statusRetired,
+                                    // 修复（P0-2）：借出中不是退役，改用中性灰蓝档，不再套退役橙
+                                    status = extended.statusGifted,
                                     showDot = false
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
                             }
                             StatusBadge(
                                 label = asset.status,
@@ -465,14 +463,15 @@ fun ZhangwuAppScreenContent(
 
     // 新增：三个一级页面装进横向分页器，支持手指左右滑动切换
     val pagerState = rememberPagerState(initialPage = 0) { tabs.size }
-    // 统一转场方案：相邻页横移 280ms；跨页（资产↔设置）不横穿中间页，淡出 110ms + 淡入 150ms
+    // 统一转场方案：相邻页横移 320ms（Motion.Slow）；跨页（如资产↔设置）不横穿中间页，
+    // 淡出 120ms + 淡入 120ms 合计 240ms，不超过「任何动画 ≤ 320ms」上限
     val pageAlpha = remember { Animatable(1f) }
     LaunchedEffect(selectedTab) {
         val target = selectedTab
         val from = pagerState.currentPage
         if (from == target) {
             if (pageAlpha.value != 1f) {
-                pageAlpha.animateTo(1f, Motion.tweenBase<Float>())
+                pageAlpha.animateTo(1f, Motion.tweenFast<Float>())
             }
             return@LaunchedEffect
         }
@@ -485,9 +484,9 @@ fun ZhangwuAppScreenContent(
             )
         } else {
             // 跨页：先淡出，再直接定位到目标页，最后淡入，避免中间页从眼前飞过
-            pageAlpha.animateTo(0f, Motion.tweenBase<Float>())
+            pageAlpha.animateTo(0f, Motion.tweenFast<Float>())
             pagerState.scrollToPage(target)
-            pageAlpha.animateTo(1f, Motion.tweenBase<Float>())
+            pageAlpha.animateTo(1f, Motion.tweenFast<Float>())
         }
     }
     // 滑页 → 回写 tab 选中态（用 settledPage，滑动过程中不来回闪）
@@ -743,16 +742,21 @@ fun ZhangwuAppScreenContent(
         ) {
             tabs.forEachIndexed { index, tab ->
                 val selected = selectedTab == index
-                // 新增：按压态与分类胶囊同口径——选中态按下深一档，未选中按下出一层极浅灰底，
-                // 波纹仍由 clickable 自带 ripple 承担（视觉反馈不叠加阴影，不引入新色值）。
+                // 统一按压口径（与分类胶囊同一套）：选中态按下换对应按压档 token，未选中只有自带 ripple，
+                // 不再自绘半透明按压底色块；颜色变化走 Fast 档 120ms
                 val tabInteraction = remember(index) { MutableInteractionSource() }
                 val tabPressed by tabInteraction.collectIsPressedAsState()
-                val tabContainer = when {
-                    selected && tabPressed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                val extended = LocalExtendedColors.current
+                val targetTabBg = when {
+                    selected && tabPressed -> extended.primaryContainerPressed
                     selected -> MaterialTheme.colorScheme.primaryContainer
-                    tabPressed -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
                     else -> Color.Transparent
                 }
+                val tabContainer by animateColorAsState(
+                    targetValue = targetTabBg,
+                    animationSpec = Motion.tweenFast(),
+                    label = "tabBg"
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -862,6 +866,13 @@ fun ZhangwuAppScreenContent(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 style = NumberSmall
                                             )
+                                            // 新增（P2-23）：口径小字，口径以 AssetQuery.summarize 为准（获赠按估值计入，未改计算）
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                "获赠物品按估值计入总额",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = extendedColors.onSurfaceTertiary
+                                            )
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text("日均成本", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -939,7 +950,7 @@ fun ZhangwuAppScreenContent(
                                         modifier = Modifier
                                             .width(46.dp)
                                             .height(36.dp)
-                                            .clip(MaterialTheme.shapes.large)
+                                            .clip(RoundedCornerShape(17.dp)) // 改造（P1-11）：与分类标签同圆角语言
                                             .background(MaterialTheme.colorScheme.surfaceVariant)
                                             .clickable {
                                                 showSortDialog = false
@@ -959,7 +970,7 @@ fun ZhangwuAppScreenContent(
                                         modifier = Modifier
                                             .width(46.dp)
                                             .height(36.dp)
-                                            .clip(MaterialTheme.shapes.large)
+                                            .clip(RoundedCornerShape(17.dp)) // 改造（P1-11）：与分类标签同圆角语言
                                             .background(MaterialTheme.colorScheme.surfaceVariant)
                                             .clickable {
                                                 showFilterDialog = false
@@ -1019,14 +1030,14 @@ fun ZhangwuAppScreenContent(
                             )
                         }
 
-                        // 空状态：用 CommonEmptyState 统一，加"添加第一件资产"行动按钮
+                        // 空状态：用 CommonEmptyState 统一，加"添加资产"行动按钮
                         if (displayAssets.isEmpty()) {
                             item {
                                 if (allAssets.isEmpty()) {
                                     CommonEmptyState(
                                         icon = Icons.Default.Inbox,
-                                        text = "还没有记录资产，点下面按钮添加第一件",
-                                        buttonText = "添加第一件资产",
+                                        text = "还没有资产",
+                                        buttonText = "添加资产",
                                         onButtonClick = { currentSubScreen = SubScreenType.ADD_ASSET }
                                     )
                                 } else {
@@ -1172,12 +1183,13 @@ fun ZhangwuAppScreenContent(
             targetState = currentSubScreen,
             modifier = Modifier.fillMaxSize(),
             transitionSpec = {
-                if (targetState != null) {
+                val isBack = targetState == null || targetState.navDepth() < initialState.navDepth()
+                if (!isBack) {
                     // 进入子页面：新页面从右侧滑入，旧页面向左轻微让位
                     slideInHorizontally(animationSpec = SubScreenTransitionSpec) { fullWidth -> fullWidth } togetherWith
                         slideOutHorizontally(animationSpec = SubScreenTransitionSpec) { fullWidth -> -fullWidth / 4 }
                 } else {
-                    // 返回一级页：子页面从右侧滑出，一级页从左侧轻微归位
+                    // 返回上一级：当前页从右侧滑出，上一级从左侧轻微归位
                     slideInHorizontally(animationSpec = SubScreenTransitionSpec) { fullWidth -> -fullWidth / 4 } togetherWith
                         slideOutHorizontally(animationSpec = SubScreenTransitionSpec) { fullWidth -> fullWidth }
                 }
@@ -1311,6 +1323,8 @@ fun ZhangwuAppScreenContent(
                         subscriptionsList = subscriptions,
                         consumablesList = consumables,
                         loansList = loans,
+                        // 改造（2026-12-23）：快照合并入口移到电脑端 tools/zhangwu.py 走 adb 广播，
+                        // 页面不再保留手动导入按钮与 onApplyMerge 回调
                         onRestoreSuccess = { data ->
                             assetViewModel.restoreAllAssets(data.assets)
                             wishViewModel.insertAll(data.wishlist)
@@ -1318,16 +1332,6 @@ fun ZhangwuAppScreenContent(
                             subscriptionViewModel.restoreAll(data.subscriptions)
                             consumableViewModel.restoreAll(data.consumables)
                             loanViewModel.restoreAll(data.loans)
-                        },
-                        // 新增（P6）：快照合并更新（单事务，不删已有记录）
-                        onApplyMerge = { plan ->
-                            scope.launch {
-                                runCatching {
-                                    SnapshotApplier(AppDatabase.getDatabase(context)).apply(plan)
-                                }.onFailure {
-                                    Toast.makeText(context, "合并失败：${it.message}", Toast.LENGTH_SHORT).show()
-                                }
-                            }
                         }
                     )
                     // 修复：添加BackHandler处理系统返回键
@@ -1502,7 +1506,7 @@ fun ZhangwuAppScreenContent(
                                 label = { Text("倒序") },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedLabelColor = Color.White
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary // 修复（P1-12）：走 token，不再写死白色
                                 ),
                                 border = null
                             )
@@ -1512,7 +1516,7 @@ fun ZhangwuAppScreenContent(
                                 label = { Text("正序") },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedLabelColor = Color.White
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary // 修复（P1-12）：走 token，不再写死白色
                                 ),
                                 border = null
                             )
@@ -1528,7 +1532,7 @@ fun ZhangwuAppScreenContent(
                         shape = MaterialTheme.shapes.medium,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = Color.White
+                            contentColor = MaterialTheme.colorScheme.onPrimary // 修复（P1-12）：走 token，不再写死白色
                         )
                     ) {
                         Text("确定", style = ButtonLabel)
@@ -1666,7 +1670,7 @@ fun ZhangwuAppScreenContent(
                         shape = MaterialTheme.shapes.medium,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = Color.White
+                            contentColor = MaterialTheme.colorScheme.onPrimary // 修复（P1-12）：走 token，不再写死白色
                         )
                     ) {
                         Text("确定", style = ButtonLabel)
