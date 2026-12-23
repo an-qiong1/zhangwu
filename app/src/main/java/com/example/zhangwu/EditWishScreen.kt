@@ -204,25 +204,12 @@ fun EditWishScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // 目标日期
-                OutlinedTextField(
+                // 改造：统一用 CommonDateField，点文本框整块或右侧日历图标都弹日期选择器
+                CommonDateField(
                     value = targetDate,
-                    // 改造：日期只读，只能点右侧日历选择，不再允许手敲文本
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("目标日期 (yyyy-MM-dd)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    singleLine = true,
-                    // 修复：添加右侧日历图标，点击可选择日期
-                    trailingIcon = {
-                        IconButton(onClick = { showDatePicker = true }) {
-                            Icon(
-                                Icons.Default.CalendarMonth, 
-                                "选择日期",
-                                tint = MaterialTheme.colorScheme.primary // 修复：使用Material You动态主色
-                            )
-                        }
-                    }
+                    label = "目标日期 (yyyy-MM-dd)",
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(12.dp))
 

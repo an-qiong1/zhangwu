@@ -170,19 +170,12 @@ fun ConsumableEditScreen(
                 }
             }
             if (kind == ConsumableKind.EXPIRY) {
-                OutlinedTextField(
+                // 改造：统一用 CommonDateField，点文本框整块或右侧日历图标都弹日期选择器
+                CommonDateField(
                     value = expireDate,
-                    onValueChange = {},
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("到期日") },
-                    readOnly = true,
-                    trailingIcon = {
-                        IconButton(onClick = { showExpirePicker = true }) {
-                            Icon(Icons.Default.CalendarMonth, "选择日期", tint = MaterialTheme.colorScheme.primary)
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
+                    label = "到期日",
+                    onClick = { showExpirePicker = true },
+                    modifier = Modifier.fillMaxWidth()
                 )
             } else {
                 OutlinedTextField(
@@ -194,19 +187,12 @@ fun ConsumableEditScreen(
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
                 )
-                OutlinedTextField(
+                // 改造：统一用 CommonDateField，点文本框整块或右侧日历图标都弹日期选择器
+                CommonDateField(
                     value = lastActionDate,
-                    onValueChange = {},
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("上次更换/开封日期") },
-                    readOnly = true,
-                    trailingIcon = {
-                        IconButton(onClick = { showLastPicker = true }) {
-                            Icon(Icons.Default.CalendarMonth, "选择日期", tint = MaterialTheme.colorScheme.primary)
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
+                    label = "上次更换/开封日期",
+                    onClick = { showLastPicker = true },
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             OutlinedTextField(

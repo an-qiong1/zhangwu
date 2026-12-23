@@ -375,25 +375,12 @@ fun AddAssetScreen(
             }
             Spacer(modifier = Modifier.height(12.dp))
             // 5. 购买时间
-            OutlinedTextField(
+            // 改造：统一用 CommonDateField，点文本框整块或右侧日历图标都弹日期选择器
+            CommonDateField(
                 value = purchaseDate,
-                // 改造：日期只读，只能点右侧日历选择，不再允许手敲文本
-                onValueChange = {},
-                readOnly = true,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("购买时间 (yyyy-MM-dd)") },
-                // 修复：移除左侧无效日历图标，只保留右侧可点击图标
-                trailingIcon = {
-                    IconButton(onClick = { showPurchaseDatePicker = true }) {
-                        Icon(
-                            Icons.Default.CalendarMonth, 
-                            "选择日期",
-                            tint = MaterialTheme.colorScheme.primary // 修复：使用Material You动态主色
-                        )
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp)
+                label = "购买时间 (yyyy-MM-dd)",
+                onClick = { showPurchaseDatePicker = true },
+                modifier = Modifier.fillMaxWidth()
             )
             // 5. 资产状态选择
             CommonCard(
@@ -453,25 +440,12 @@ fun AddAssetScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("售出/送出/退役信息", style = MaterialTheme.typography.titleMedium)
-                        OutlinedTextField(
+                        // 改造：统一用 CommonDateField，点文本框整块或右侧日历图标都弹日期选择器
+                        CommonDateField(
                             value = sellDate,
-                            // 改造：日期只读，只能点右侧日历选择，不再允许手敲文本
-                            onValueChange = {},
-                            readOnly = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("处置时间") },
-                            // 修复：移除左侧无效日历图标，只保留右侧可点击图标
-                            trailingIcon = {
-                                IconButton(onClick = { showSellDatePicker = true }) {
-                                    Icon(
-                                        Icons.Default.CalendarMonth, 
-                                        "选择日期",
-                                        tint = MaterialTheme.colorScheme.primary // 修复：使用Material You动态主色
-                                    )
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp)
+                            label = "处置时间",
+                            onClick = { showSellDatePicker = true },
+                            modifier = Modifier.fillMaxWidth()
                         )
                         // 改造：只有已售出才填售价；送出/退役没有收入
                         if (assetStatus == AssetStatus.SOLD) {

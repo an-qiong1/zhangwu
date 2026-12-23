@@ -92,21 +92,11 @@ fun PurchaseWishDialog(
 
                 // 购买日期
                 Text("购买日期", style = MaterialTheme.typography.labelLarge)
-                OutlinedTextField(
+                // 改造：统一用 CommonDateField，点文本框整块或右侧日历图标都弹日期选择器
+                CommonDateField(
                     value = dateText,
-                    onValueChange = {},
-                    readOnly = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    trailingIcon = {
-                        IconButton(onClick = { showDatePicker = true }) {
-                            Icon(
-                                Icons.Default.CalendarMonth,
-                                contentDescription = "选择日期",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 // 预期年限

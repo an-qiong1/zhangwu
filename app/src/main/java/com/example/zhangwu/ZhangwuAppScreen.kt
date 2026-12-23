@@ -489,9 +489,11 @@ fun ZhangwuAppScreenContent(
             pageAlpha.animateTo(1f, Motion.tweenFast<Float>())
         }
     }
-    // 滑页 → 回写 tab 选中态（用 settledPage，滑动过程中不来回闪）
+    // 滑页 → 回写 tab 选中态
+    // 修复：原来监听 settledPage，必须等滑动完全停稳才亮对应 tab，手指滑过去感觉底栏慢半拍；
+    // 改监听 currentPage，滑动过半页就立即高亮目标 tab，和手指跟手
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }.collect { page ->
+        snapshotFlow { pagerState.currentPage }.collect { page ->
             if (selectedTab != page) {
                 selectedTab = page
             }

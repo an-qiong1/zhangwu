@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,6 +32,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -68,16 +70,16 @@ fun CommonPageTitle(
     // 二级页标题左边缘因此与一级页标题对齐，不再被 48dp 返回键往右挤。
     // 无返回键的一级页保持原单行布局不变。
     if (showBackButton) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = horizontalPadding)
-        ) {
+        // 修复：返回键 48dp 点击热区里图标居中（左右各留 12dp），图标视觉左缘原本比标题多缩进 12dp。
+        // 外层不再统一加 horizontalPadding，改为第一行整体左移 12dp、标题行照旧按 horizontalPadding 排，
+        // 让返回箭头图标与标题文字落在同一条左基线上（热区仍保持 48dp 便于点按）。
+        val backIconInset = (horizontalPadding - 12.dp).coerceAtLeast(0.dp)
+        Column(modifier = Modifier.fillMaxWidth()) {
             // 第一行：返回键 + 右侧功能图标
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
+                    .padding(start = backIconInset, end = backIconInset, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -105,7 +107,7 @@ fun CommonPageTitle(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier.padding(horizontal = horizontalPadding).padding(bottom = 8.dp)
             )
         }
     } else {
@@ -394,6 +396,42 @@ fun CommonSettingRow(
                 modifier = Modifier.size(16.dp)
             )
         }
+    }
+}
+
+// 统一只读日期框（改造：点文本框任意位置或右侧日历图标都弹出日期选择器，不再只能点小图标）
+@Composable
+fun CommonDateField(
+    value: String,
+    label: String? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(12.dp)
+) {
+    Box(modifier = modifier) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {},
+            readOnly = true,
+            modifier = Modifier.fillMaxWidth(),
+            label = label?.let { { Text(it) } },
+            trailingIcon = {
+                Icon(
+                    Icons.Default.CalendarMonth,
+                    contentDescription = "选择日期",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            singleLine = true,
+            shape = shape
+        )
+        // 透明点击层铺满整块输入框（含右侧图标），按下水波纹也限制在输入框圆角内
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(shape)
+                .clickable(onClick = onClick)
+        )
     }
 }
 

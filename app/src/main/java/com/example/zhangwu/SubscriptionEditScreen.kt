@@ -170,19 +170,12 @@ fun SubscriptionEditScreen(
                     }
                 }
             }
-            OutlinedTextField(
+            // 改造：统一用 CommonDateField，点文本框整块或右侧日历图标都弹日期选择器
+            CommonDateField(
                 value = nextDueDate,
-                onValueChange = {},
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("下次扣费日") },
-                readOnly = true,
-                trailingIcon = {
-                    IconButton(onClick = { showDatePicker = true }) {
-                        Icon(Icons.Default.CalendarMonth, "选择日期", tint = MaterialTheme.colorScheme.primary)
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp)
+                label = "下次扣费日",
+                onClick = { showDatePicker = true },
+                modifier = Modifier.fillMaxWidth()
             )
             // 改造（P0-6）：撤下「自动续费」开关（v1 不做自动续费；字段仍保留在模型/数据库/备份/CSV）
             OutlinedTextField(
