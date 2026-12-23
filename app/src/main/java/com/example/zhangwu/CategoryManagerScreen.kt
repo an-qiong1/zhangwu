@@ -1,5 +1,6 @@
 package com.example.zhangwu
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -148,6 +149,16 @@ fun CategoryManagerScreen(
                         enabled = !isDefaultCategory
                     ) { isDragging ->
                         // 分类项卡片：换位走弹簧让位；拖拽中浅色抬升阴影，深色保持无阴影
+                        // 修复：拖起/放下的阴影过渡走 Base 档，不再 1dp↔6dp 硬跳
+                        val cardElevation by animateDpAsState(
+                            targetValue = when {
+                                isDragging && !dark -> 6.dp
+                                dark -> 0.dp
+                                else -> 1.dp
+                            },
+                            animationSpec = Motion.tweenBase(),
+                            label = "categoryCardElevation"
+                        )
                         CommonCard(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -156,7 +167,7 @@ fun CategoryManagerScreen(
                                     placementSpec = Motion.springMotion<IntOffset>(),
                                     fadeOutSpec = Motion.tweenBase()
                                 ),
-                            elevation = if (isDragging && !dark) 6.dp else null
+                            elevation = cardElevation
                         ) {
                         Row(
                                 modifier = Modifier
@@ -257,7 +268,7 @@ fun CategoryManagerScreen(
                     )
                 },
                 title = { Text("删除分类") },
-                text = { Text("确定要删除分类「$category」吗？\n资产不会被删除，但会保留原分类名称。") },
+                text = { Text("确定要删除分类「$category」吗？\n资产不会删除，仍显示原分类名。") },
                 confirmButton = {
                     Button(
                         onClick = {

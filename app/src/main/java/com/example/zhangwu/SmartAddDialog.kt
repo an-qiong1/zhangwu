@@ -315,11 +315,11 @@ fun SmartAddDialog(
                             value = textInput,
                             onValueChange = { textInput = it },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("粘贴商品信息文本或分享链接") },
+                            label = { Text("粘贴商品信息或链接") },
                             minLines = 4,
                             maxLines = 6,
                             shape = RoundedCornerShape(12.dp),
-                            placeholder = { Text("商品标题、价格、日期，或淘宝/京东分享链接、淘口令") }
+                            placeholder = { Text("商品标题、价格或分享链接") }
                         )
                         Button(
                             onClick = { resolvePastedInput() },
@@ -337,7 +337,7 @@ fun SmartAddDialog(
                             )
                         } else if (imagePath.isNotBlank()) {
                             Text(
-                                "已附带解析出的商品图，填入时会一起带过去",
+                                "已附带商品图",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -357,7 +357,7 @@ fun SmartAddDialog(
                             // 已选图：自动识别中 / 可重新选择或重新识别
                             Text(
                                 if (ocrRunning) "已选截图，正在自动识别…"
-                                else "已选截图，识别完成（可重新识别）",
+                                else "已选截图，识别完成",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -379,7 +379,7 @@ fun SmartAddDialog(
                         }
                         // 新增：自动裁出商品图后直接显示预览，可切整图、可全屏重裁
                         if (croppedPath.isNotBlank()) {
-                            Text("已自动裁出商品图（预览）", style = MaterialTheme.typography.bodySmall)
+                            Text("已自动裁出商品图", style = MaterialTheme.typography.bodySmall)
                             AsyncImage(
                                 model = Uri.fromFile(java.io.File(croppedPath)),
                                 contentDescription = "裁出的商品图预览",
@@ -389,7 +389,7 @@ fun SmartAddDialog(
                                 contentScale = androidx.compose.ui.layout.ContentScale.Fit
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("用裁出的图（关掉则用整张截图）", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                Text("用裁出的商品图", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                 Switch(
                                     checked = useCroppedImage,
                                     onCheckedChange = {
@@ -419,7 +419,7 @@ fun SmartAddDialog(
                 if (smartResult != null) {
                     HorizontalDivider()
                     Text(
-                        "解析结果（可编辑后填入）",
+                        "解析结果",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )

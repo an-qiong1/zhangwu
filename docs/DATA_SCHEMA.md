@@ -1,28 +1,27 @@
 # 掌物 · 数据接口说明（给电脑端 Agent 用）
 
 > 适用版本：v1.5.0（App 版本号），数据库 v9，快照 `schemaVersion = 1`。
-> 原则：**纯本地**。没有常驻局域网 HTTP 服务，所有数据交换都走文件：App 导出 → 电脑脚本处理 → 回到 App「合并更新」。不改图片、不删数据。
+> 原则：**纯本地**。没有常驻局域网 HTTP 服务，所有数据交换都走 adb + 文件：App 在 App 自己的外部文件目录导出快照 → 电脑脚本处理 → 写回并广播让 App「合并更新」。不改图片、不删数据。
+> 2026-12-23 起这条链路**全无界面**：App 页面不再保留「导出与协作」手动按钮，由 `tools/zhangwu.py` 通过 adb 广播触发 App 内的 `SnapshotCommandReceiver`（只允许 shell 调用）。
 
 ## 1. 数据怎么流转
 
 ```
-App「设置 → 备份与恢复 → 导出数据快照（给电脑 Agent）」
-        │  用系统文件选择器保存到 下载/掌物备份/（或 下载/）zhangwu-snapshot.json
-        ▼
-电脑：tools/zhangwu.py pull            # 扫描 下载/掌物备份 与 下载 两处，取最新的 zhangwu-snapshot*.json 拉回本地
+电脑：tools/zhangwu.py pull            # 广播让 App 把最新数据导出到 /sdcard/Android/data/com.example.zhangwu/files/zhangwu-snapshot.json，再 adb pull 拉回本地
       tools/zhangwu.py validate         # 校验格式
       tools/zhangwu.py audit            # 体检：缺位置/缺年限/到期/逾期/重复……
       tools/zhangwu.py list --type assets
       tools/zhangwu.py set --id 3 --type assets --set location=书房抽屉 --set expectedYears=3
       tools/zhangwu.py set --add --type assets --set name=台灯 --set purchasePrice=199 --set category=家具
-      tools/zhangwu.py push              # 同时推到手机 下载/zhangwu-snapshot.json 与 下载/掌物备份/zhangwu-snapshot.json
+      tools/zhangwu.py push              # adb push 来件到 App 外部文件目录 → 广播让 App 按合并计划直接落库（只更新/新增）
         ▼
-App「备份与恢复 → 导入快照（合并更新）」→ 选文件（下载 里的那份）→ 看摘要「将更新 X 条 · 新增 Y 条 · 忽略 Z 条」→ 确认
+App 端 SnapshotCommandReceiver：读来件 → 生成合并计划 → 单事务写库 → 删来件（脚本以「来件消失」作为落库成功信号）
 ```
 
 - `--file` 指定电脑本地快照路径，`pull`/`set`/`push`/`validate`/`audit`/`list` 都生效；不传默认仓库目录下 `zhangwu-snapshot.json`。
 
 - 手机连电脑并开启 USB 调试（`adb devices` 能看到设备）。脚本只调用 `adb` 和 Python 标准库。
+- 接口边界：App 只读写自己的外部文件目录 `/sdcard/Android/data/com.example.zhangwu/files/`（`zhangwu-snapshot.json` 导出、`zhangwu-snapshot-in.json` 来件），不碰公共下载目录；接收器声明 `android.permission.DUMP`，只有 adb shell / 系统能触发。`pull` 找不到新版导出时会回退扫描旧版手导留下的 `下载/掌物备份` 与 `下载` 目录。
 - 导入是**合并更新**，整份计划在**单个数据库事务**里执行，失败整体回滚：
   - 快照里的 `id` 与本地已有记录相同 → **只更新快照里写了的字段**，没写的字段（或 `null`）保持本地原值；
   - `id` 为空或 `0` → **新增**（名称/借出人等必填字段为空则忽略）；
@@ -148,8 +147,8 @@ App「备份与恢复 → 导入快照（合并更新）」→ 选文件（下�
 
 | 命令 | 作用 |
 |---|---|
-| `pull [--output FILE]` | 扫描手机 `下载/掌物备份/` 与 `下载/` 两处，取最新 `zhangwu-snapshot*.json` 拉取到电脑（默认覆盖 `--file` 指定的本地文件） |
-| `push [--input FILE]` | 校验通过后把快照同时推到手机 `下载/zhangwu-snapshot.json` 和 `下载/掌物备份/zhangwu-snapshot.json`（之后在 App 里点「导入快照」确认） |
+| `pull [--output FILE]` | 广播让 App 导出最新快照到 App 外部文件目录并拉回电脑（默认覆盖 `--file` 指定的本地文件）；App 未响应时回退扫描 `下载/掌物备份/`、`下载/` 里的旧式快照 |
+| `push [--input FILE]` | 校验通过后推到 App 外部文件目录并广播让 App 直接合并落库（无需在 App 里点按钮；脚本以「来件被 App 读走删除」确认成功） |
 | `validate` | 校验 schemaVersion、枚举、日期、数值、id 重复；有错退出码 1 |
 | `audit` | 体检并输出建议：缺收纳位置、缺年限、价格为 0、默认分类、订阅/耗材已到期、借出逾期、重名 |
 | `list --type TYPE [--filter 关键词]` | 列出一个类型的记录（assets / wishes / subscriptions / consumables / loans） |
@@ -166,4 +165,4 @@ python tools/zhangwu.py set --add --type consumables --set name="洗面奶" --se
 python tools/zhangwu.py push
 ```
 
-`set` 只改快照文件，不会直接改手机数据；必须 `push` 后在 App 里确认「合并更新」才落库。
+`set` 只改快照文件，不会直接改手机数据；必须 `push` 才会落库（push 时由 App 自动合并，只更新/新增，不删记录、不动图片）。

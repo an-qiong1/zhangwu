@@ -226,7 +226,7 @@ fun <T> CommonSearchScreen(
                     ) {
                         CommonEmptyState(
                             icon = Icons.Default.Search,
-                            text = "输入关键词开始搜索\n支持名称、分类、标签、备注"
+                            text = "输入关键词开始搜索"
                         )
                     }
                 }

@@ -1,7 +1,11 @@
 package com.example.zhangwu
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +23,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.zhangwu.ui.theme.LocalExtendedColors
+import com.example.zhangwu.ui.theme.Motion
 import com.example.zhangwu.ui.theme.ZhangwuTheme
 import com.example.zhangwu.model.Asset
 import com.example.zhangwu.model.WishItem
@@ -168,13 +173,26 @@ private fun ThemeOption(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val container = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    // 统一按压口径（与首页分类胶囊/底栏一致）：选中态按下换 primaryPressed，颜色过渡走 Fast 档 120ms
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val extended = LocalExtendedColors.current
+    val targetContainer = when {
+        selected && pressed -> extended.primaryPressed
+        selected -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val container by animateColorAsState(targetValue = targetContainer, animationSpec = Motion.tweenFast(), label = "themeOptionBg")
     val content = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier
             .clip(RoundedCornerShape(12.dp))
             .background(container)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
             .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)

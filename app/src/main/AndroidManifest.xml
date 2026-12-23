@@ -31,6 +31,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 新增（2026-12-23）：电脑 Agent 无界面数据接口，tools/zhangwu.py 通过 adb 广播触发。
+             exported=true 但声明 DUMP 权限：只有 adb shell / 系统能发，普通 App 无法调用。 -->
+        <receiver
+            android:name=".SnapshotCommandReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.example.zhangwu.ACTION_EXPORT_SNAPSHOT" />
+                <action android:name="com.example.zhangwu.ACTION_APPLY_SNAPSHOT" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

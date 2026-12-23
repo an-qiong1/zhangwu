@@ -8,6 +8,10 @@ interface WishDao {
     @Query("SELECT * FROM wishes ORDER BY id DESC")
     fun getAllWishes(): Flow<List<WishEntity>>
 
+    /** 新增：一次性读取（Agent 快照导出用） */
+    @Query("SELECT * FROM wishes ORDER BY id DESC")
+    suspend fun getAllOnce(): List<WishEntity>
+
     @Query("SELECT * FROM wishes WHERE id = :id LIMIT 1")
     suspend fun getWishById(id: Long): WishEntity?
 

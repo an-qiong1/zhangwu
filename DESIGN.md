@@ -61,7 +61,7 @@
 | `primaryContainer` | 主色浅底选中 | Tab 选中项、心愿"进行中"胶囊、打赏渠道浅底卡 |
 | `primary` | 主色实心选中 | 分类选中 chip、卡片选中角标、ThemeOption 选中格、主按钮 |
 
-- 选中实心主色按下时换 `primaryPressed`（深一档）；波纹反馈由 clickable 自带 ripple 承担，不再自绘按压底色块。
+- 选中实心主色按下时换 `primaryPressed`（深一档）；主色浅底选中（`primaryContainer`，如底栏 Tab）按下时换 `primaryContainerPressed`（深一档）；颜色过渡走 `fast 120ms`。未选中项按下只保留 clickable 自带 ripple，不再自绘按压底色块。
 - 未选中可点底与静态内嵌块共用 `surfaceVariant`，不再单拆"未选中底"token；新增交互底色前先确认是否已被这三层覆盖。
 
 ### 2.3 状态色（2026-12-22 拍板：浅色浅底淡字 / 深色深底亮字）
@@ -128,7 +128,11 @@
 ## 6. 动效（与设计语言配套）
 
 - 时长三档：`fast 120ms` / `base 220ms` / `slow 320ms`；任何动画不超过 320ms。
-- 曲线：位移用 `spring(dampingRatio = 0.85f, stiffness = 380f)`，透明度用 `FastOutSlowInEasing`。
+- 曲线：**页面级整屏位移**用 `slow` 档 tween + `FastOutSlowInEasing`（整屏横移不用弹簧，避免过冲）；**元素级位移**（列表合拢等）用 `spring(dampingRatio = 0.85f, stiffness = 380f)`；透明度用 `FastOutSlowInEasing`。
+- 按压反馈：主色实心控件按下换 `primaryPressed`，主色浅底控件按下换 `primaryContainerPressed`，颜色过渡 `fast 120ms`。
+- 跨页切换（非相邻 Tab）：淡出 `fast` → 定位 → 淡入 `fast`，合计 240ms，不横穿中间页。
+- 列表增删：有增删操作的列表统一挂 `animateItem`（淡入淡出 `base`，位移 `spring`）。搜索筛选结果列表例外，不做。弹窗/底部面板用 Material 自带动效，不另造。
+- 以上数值与工厂函数只在 `ui/theme/Motion.kt` 维护，业务页不直接写 `tween(...)/spring(...)`。
 - 只允许改 `graphicsLayer`（位移/缩放/透明度），**禁止在动画里改布局尺寸**。
 - 详细方案见 `工作空间/temp/zhangwu/动效方案_20261222.md`。
 

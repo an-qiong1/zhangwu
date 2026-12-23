@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.zhangwu.model.Asset
 import com.example.zhangwu.model.WishItem
@@ -55,9 +53,7 @@ fun BackupRestoreScreen(
     subscriptionsList: List<com.example.zhangwu.model.Subscription> = emptyList(),
     consumablesList: List<com.example.zhangwu.model.Consumable> = emptyList(),
     loansList: List<com.example.zhangwu.model.Loan> = emptyList(),
-    onRestoreSuccess: (BackupData) -> Unit,
-    // 新增（P6）：快照合并更新回调（确认后执行）
-    onApplyMerge: (SnapshotMergePlan) -> Unit = {}
+    onRestoreSuccess: (BackupData) -> Unit
 ) {
     val context = LocalContext.current
     // 改造：改用全局 Gson 单例，不在每次进入页面时重复创建
@@ -81,8 +77,6 @@ fun BackupRestoreScreen(
     var pendingRestoreData by remember { mutableStateOf<BackupData?>(null) }
     // 本地导入恢复确认弹窗（与云端恢复共用同一套确认交互）
     var pendingLocalRestoreData by remember { mutableStateOf<BackupData?>(null) }
-    // 新增（P6）：快照合并计划预览
-    var pendingMergePlan by remember { mutableStateOf<SnapshotMergePlan?>(null) }
 
     // 同步状态变化时更新弹窗
     LaunchedEffect(syncState) {
@@ -169,72 +163,8 @@ fun BackupRestoreScreen(
         }
     }
 
-    // 新增（P5）：CSV 导出 launcher（zip 内含 4 份 CSV，UTF-8 BOM，Excel 直接打开）
-    val csvExportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            val bytes = CsvExporter.exportZipBytes(assetsList, subscriptionsList, consumablesList, loansList)
-            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-            Toast.makeText(context, "CSV 已导出", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(context, "导出失败：${e.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // 新增（P6）：Agent 快照导出 launcher（JSON）
-    val snapshotExportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            val json = DataSnapshot.exportJson(
-                assets = assetsList,
-                categories = categoriesList,
-                wishes = wishlistItems,
-                subscriptions = subscriptionsList,
-                consumables = consumablesList,
-                loans = loansList,
-                appVersion = BuildConfig.VERSION_NAME
-            )
-            context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-            Toast.makeText(context, "快照已导出", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(context, "导出失败：${e.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // 新增（P6）：Agent 快照导入（合并更新）launcher
-    val snapshotImportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            try {
-                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                }
-                if (text.isNullOrBlank()) {
-                    Toast.makeText(context, "快照文件为空", Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-                val snapshot = DataSnapshot.parseJson(text)
-                val plan = DataSnapshot.buildMergePlan(
-                    snapshot = snapshot,
-                    existingAssets = assetsList,
-                    existingWishes = wishlistItems,
-                    existingCategories = categoriesList,
-                    existingSubscriptions = subscriptionsList,
-                    existingConsumables = consumablesList,
-                    existingLoans = loansList
-                )
-                pendingMergePlan = plan
-            } catch (e: Exception) {
-                Toast.makeText(context, "快照解析失败：${e.message}", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
+    // 移除（2026-12-23）：CSV 导出 / Agent 快照导出 / 快照合并导入 三个手动入口不再放前端页面，
+    // 由电脑端 tools/zhangwu.py 通过 adb 广播触发 SnapshotCommandReceiver 完成（见 SnapshotBridge.kt）
 
     Box(
         modifier = Modifier
@@ -269,7 +199,7 @@ fun BackupRestoreScreen(
                         // 修复：点击必须显式走 onClick，写成尾随 lambda 会绑定到 trailing 插槽，导致每次重组都启动文件选择器
                         CommonSettingRow(
                             title = "导出数据备份",
-                            subtitle = "保存到本地 zip 文件（含图片）",
+                            subtitle = "含图片",
                             icon = Icons.Default.Download,
                             tint = MaterialTheme.colorScheme.primary,
                             onClick = {
@@ -280,48 +210,11 @@ fun BackupRestoreScreen(
                         BackupSettingDivider()
                         CommonSettingRow(
                             title = "导入数据恢复",
-                            subtitle = "从本地 zip 文件恢复（含图片，覆盖当前）",
+                            subtitle = "含图片",
                             icon = Icons.Default.Upload,
                             tint = MaterialTheme.colorScheme.primary,
                             onClick = {
                                 importFileLauncher.launch(arrayOf("application/zip", "application/json", "application/octet-stream"))
-                            }
-                        )
-                    }
-                }
-
-                // ========== 导出给表格 / 电脑 Agent ==========
-                CommonSectionTitle("导出与协作")
-                CommonCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        CommonSettingRow(
-                            title = "导出 CSV 表格",
-                            subtitle = "资产/订阅/耗材/借出 4 份 CSV 打包，Excel 直接打开",
-                            icon = Icons.Default.Download,
-                            tint = MaterialTheme.colorScheme.primary,
-                            onClick = {
-                                val fileName = "掌物CSV_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.CHINA).format(Date())}.zip"
-                                csvExportLauncher.launch(fileName)
-                            }
-                        )
-                        BackupSettingDivider()
-                        CommonSettingRow(
-                            title = "导出数据快照（给电脑 Agent）",
-                            subtitle = "zhangwu-snapshot.json，不含图片；配合 tools/zhangwu.py 使用",
-                            icon = Icons.Default.Download,
-                            tint = MaterialTheme.colorScheme.primary,
-                            onClick = { snapshotExportLauncher.launch(DataSnapshot.FILE_NAME) }
-                        )
-                        BackupSettingDivider()
-                        CommonSettingRow(
-                            title = "导入快照（合并更新）",
-                            subtitle = "按 id 更新/新增，不删除已有记录、不动图片；导入前先预览确认",
-                            icon = Icons.Default.Upload,
-                            tint = MaterialTheme.colorScheme.primary,
-                            onClick = {
-                                snapshotImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                             }
                         )
                     }
@@ -374,7 +267,7 @@ fun BackupRestoreScreen(
                         // 修复：同上，点击必须用 onClick = {}，否则每次重组都会真的发起上传
                         CommonSettingRow(
                             title = "上传到坚果云",
-                            subtitle = "把当前数据同步到云端（覆盖）",
+                            subtitle = "上传到云端",
                             icon = Icons.Default.CloudUpload,
                             tint = MaterialTheme.colorScheme.primary,
                             onClick = {
@@ -389,7 +282,7 @@ fun BackupRestoreScreen(
                         BackupSettingDivider()
                         CommonSettingRow(
                             title = "从坚果云恢复",
-                            subtitle = "下载云端备份并覆盖本地（需确认）",
+                            subtitle = "下载云端备份",
                             icon = Icons.Default.CloudDownload,
                             tint = MaterialTheme.colorScheme.primary,
                             onClick = {
@@ -404,29 +297,7 @@ fun BackupRestoreScreen(
                     }
                 }
 
-                // 重要提示（纯图标+文字，不用 emoji）
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-                        Icon(
-                            Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "重要提示：\n1. 备份文件请妥善保存\n2. 恢复数据会覆盖当前所有内容\n3. 坚果云需使用「应用专用密码」，非登录密码",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            lineHeight = 18.sp
-                        )
-                    }
-                }
-
+                // 移除：常驻「重要提示」红块（覆盖风险在确认弹窗提示，专用密码提示在配置弹窗提示）
                 // 改造：这是二级页面，没有底部胶囊，底部只留一点呼吸空间（原来 160dp 全是空白）
                 Spacer(modifier = Modifier.height(32.dp))
             }
@@ -535,35 +406,6 @@ fun BackupRestoreScreen(
             )
         }
 
-        // 新增（P6）：快照合并更新确认弹窗（只更新/新增，不删任何记录、不动图片）
-        pendingMergePlan?.let { plan ->
-            val summary = plan.summary
-            AlertDialog(
-                onDismissRequest = { pendingMergePlan = null },
-                title = { Text("确认合并更新") },
-                text = {
-                    Text(
-                        "将按 id 合并更新快照里的数据，不会删除任何已有记录，也不动图片。\n\n" +
-                        summary.toString() + "\n" +
-                        "资产：${plan.assets.updates.size + plan.assets.inserts.size} 条，心愿：${plan.wishes.updates.size + plan.wishes.inserts.size} 条，" +
-                        "订阅：${plan.subscriptions.updates.size + plan.subscriptions.inserts.size} 条，" +
-                        "耗材：${plan.consumables.updates.size + plan.consumables.inserts.size} 条，" +
-                        "借出：${plan.loans.updates.size + plan.loans.inserts.size} 条"
-                    )
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        onApplyMerge(plan)
-                        pendingMergePlan = null
-                        Toast.makeText(context, "合并完成", Toast.LENGTH_SHORT).show()
-                    }) { Text("确认合并") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingMergePlan = null }) { Text("取消") }
-                }
-            )
-        }
-
         // WebDAV 配置弹窗
         if (showWebDavConfigDialog) {
             WebDavConfigDialog(
@@ -634,8 +476,8 @@ private fun WebDavConfigDialog(
                 // 新增：密码已加密落盘，恢复数据/换机后 Keystore 主密钥失效会读不出，提示重填
                 if (initialConfig.passwordNeedsReentry) {
                     Text(
-                        "原密码已加密保存且本机解不开（多为恢复备份或重装造成），请重新填写一次应用专用密码",
-                        style = MaterialTheme.typography.bodySmall,
+                    "请重新填写应用专用密码",
+                    style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 }

@@ -3,8 +3,10 @@
 """
 掌物 · 电脑端 Agent 数据工具（只依赖 Python 3 标准库 + 系统 adb）
 
-数据流转：App 导出 zhangwu-snapshot.json → pull 拉回 → validate/audit/list/set →
-push 推回手机下载目录 → App「备份与恢复 → 导入快照（合并更新）」确认落库。
+数据流转（2026-12-23 起全无界面，App 页面不保留导出/导入按钮）：
+  pull      → adb 广播让 App 把最新数据导出到自己的外部文件目录 → adb pull 拉回电脑
+  validate/audit/list/set → 只改电脑上的快照文件
+  push      → adb push 到 App 外部文件目录 → adb 广播让 App 按合并计划落库（只更新/新增，不删任何记录、不动图片）
 
 注意：set 只改电脑上的快照文件，不会直接改手机数据库；导入时只更新/新增，不删任何记录、不动图片。
 详细字段说明见 docs/DATA_SCHEMA.md。
@@ -15,13 +17,20 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import date, datetime, timedelta
 
 DEFAULT_FILE = "zhangwu-snapshot.json"
-# App 用系统文件选择器保存，默认会记住上次用过的目录（通常是 下载/掌物备份），两处都找
-REMOTE_DIRS = ["/sdcard/Download/掌物备份", "/sdcard/Download"]
-REMOTE_FILE = "/sdcard/Download/zhangwu-snapshot.json"
-REMOTE_BACKUP_FILE = "/sdcard/Download/掌物备份/zhangwu-snapshot.json"
+# 2026-12-23：App 无界面接口，只读写 App 自己的外部文件目录（adb shell 可访问，普通 App 访问不到）
+APP_PKG = "com.example.zhangwu"
+APP_EXT_DIR = "/sdcard/Android/data/%s/files" % APP_PKG
+REMOTE_FILE = APP_EXT_DIR + "/zhangwu-snapshot.json"
+REMOTE_IN_FILE = APP_EXT_DIR + "/zhangwu-snapshot-in.json"
+ACTION_EXPORT = "com.example.zhangwu.ACTION_EXPORT_SNAPSHOT"
+ACTION_APPLY = "com.example.zhangwu.ACTION_APPLY_SNAPSHOT"
+RECEIVER = APP_PKG + "/.SnapshotCommandReceiver"
+# 兼容旧版：以前手动导出的快照可能停在公共下载目录，pull 找不到新版导出时回退扫描
+LEGACY_DIRS = ["/sdcard/Download/掌物备份", "/sdcard/Download"]
 SCHEMA_VERSION = 1
 TYPES = ["assets", "wishes", "subscriptions", "consumables", "loans"]
 
@@ -424,7 +433,7 @@ def cmd_set(args):
     print("已修改 %s#%s：" % (t, args.id))
     for k, v in changes.items():
         print("  %s: %r -> %r" % (k, before.get(k), v))
-    print("提示：文件已保存，执行 push 后在 App 里「导入快照」确认落库")
+    print("提示：文件已保存，执行 push 后由 App 直接合并落库（无需在 App 里手动确认）")
 
 
 def cmd_ensure_category(args):
@@ -443,18 +452,33 @@ def cmd_ensure_category(args):
 
 # ---------------- pull / push ----------------
 
-def cmd_pull(args):
-    out = args.output or args.file
-    # 在两个候选目录里找最新的 zhangwu-snapshot*.json
+def _broadcast(action, serial=None):
+    """发广播触发 App 的 SnapshotCommandReceiver（只允许 shell 调，普通 App 没有 DUMP 权限）"""
+    return adb(["shell", "am", "broadcast", "-a", action, "-n", RECEIVER], serial=serial)
+
+
+def _wait_gone(path, serial=None, timeout=6.0):
+    """等 App 删掉来件文件（= 已读走并落库）"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        r = adb(["shell", "ls", path], serial=serial)
+        if r.returncode != 0:
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def _find_legacy_snapshot(serial=None):
+    """回退：在公共下载目录里找最新的 zhangwu-snapshot*.json（旧版手动导出留下的）"""
     candidates = []
-    for d in REMOTE_DIRS:
-        ls = adb(["shell", "ls", "-t", d + "/zhangwu-snapshot*.json 2>/dev/null"], serial=args.device)
+    for d in LEGACY_DIRS:
+        ls = adb(["shell", "ls", "-t", d + "/zhangwu-snapshot*.json 2>/dev/null"], serial=serial)
         if ls.returncode == 0 and ls.stdout.strip():
             candidates.extend(line.strip() for line in ls.stdout.strip().splitlines() if line.strip())
-    remote = None
     best_mtime = None
+    remote = None
     for path in candidates:
-        st = adb(["shell", "stat", "-c", "%Y", path], serial=args.device)
+        st = adb(["shell", "stat", "-c", "%Y", path], serial=serial)
         try:
             mtime = int(st.stdout.strip())
         except Exception:
@@ -462,13 +486,35 @@ def cmd_pull(args):
         if best_mtime is None or mtime > best_mtime:
             best_mtime = mtime
             remote = path
+    return remote
+
+
+def cmd_pull(args):
+    out = args.output or args.file
+    # 1) 先让 App 把当前数据导出到自己的外部文件目录（删旧文件 → 发广播 → 等新文件出现）
+    adb(["shell", "mkdir", "-p", APP_EXT_DIR], serial=args.device)
+    adb(["shell", "rm", "-f", REMOTE_FILE], serial=args.device)
+    r = _broadcast(ACTION_EXPORT, serial=args.device)
+    remote = None
+    if r.returncode == 0 and "Broadcast completed" in (r.stdout or ""):
+        deadline = time.time() + 8.0
+        while time.time() < deadline:
+            time.sleep(0.3)
+            ls = adb(["shell", "ls", REMOTE_FILE], serial=args.device)
+            if ls.returncode == 0 and ls.stdout.strip():
+                remote = REMOTE_FILE
+                break
     if not remote:
-        remote = REMOTE_BACKUP_FILE
+        # 兼容旧版：回退扫描公共下载目录里手动导出的快照
+        remote = _find_legacy_snapshot(args.device)
+    if not remote:
+        die("没拿到快照：确认手机已连电脑并开启 USB 调试、掌物已安装并至少打开过一次"
+            "（导出按钮已移到电脑端，由本脚本通过 adb 广播触发 App 导出）")
     r = adb(["pull", remote, out], serial=args.device)
     if r.returncode != 0:
         print(r.stdout)
         print(r.stderr)
-        die("adb pull 失败：确认手机已连电脑并开启 USB 调试，且 App 已导出过快照（默认在 下载/掌物备份/zhangwu-snapshot.json）")
+        die("adb pull 失败：确认手机已连电脑并开启 USB 调试")
     print("已拉取 %s -> %s" % (remote, out))
 
 
@@ -481,15 +527,23 @@ def cmd_push(args):
         for e in errors:
             print("  - " + e)
         sys.exit(1)
-    # 推两份：下载根目录 + 掌物备份目录（App 的导入选择器可能停在其中任意一个）
-    for dst in (REMOTE_FILE, REMOTE_BACKUP_FILE):
-        r = adb(["push", src, dst], serial=args.device)
-        if r.returncode != 0:
-            print(r.stdout)
-            print(r.stderr)
-            die("adb push 失败：确认手机已连电脑并开启 USB 调试")
-        print("已推送 -> 手机 %s" % dst)
-    print("下一步：在 App「设置 → 备份与恢复 → 导入快照（合并更新）」选择 zhangwu-snapshot.json 并确认。")
+    # 1) 推到 App 外部文件目录的来件文件名（先建目录，防首次使用目录不存在）
+    adb(["shell", "mkdir", "-p", APP_EXT_DIR], serial=args.device)
+    r = adb(["push", src, REMOTE_IN_FILE], serial=args.device)
+    if r.returncode != 0:
+        print(r.stdout)
+        print(r.stderr)
+        die("adb push 失败：确认手机已连电脑并开启 USB 调试")
+    # 2) 广播让 App 读走来件并按合并计划落库（只更新/新增，不删记录、不动图片）
+    r = _broadcast(ACTION_APPLY, serial=args.device)
+    if r.returncode != 0 or "Broadcast completed" not in (r.stdout or ""):
+        print(r.stdout)
+        print(r.stderr)
+        die("广播未送达 App：确认掌物已安装、未被强行停止")
+    if _wait_gone(REMOTE_IN_FILE, serial=args.device):
+        print("已推送并合并落库（只更新/新增，不删已有记录、不动图片）")
+    else:
+        print("已推送到手机并发出合并指令，但 App 尚未确认处理（可能被系统后台限制，打开一次掌物再试）")
 
 
 # ---------------- 入口 ----------------
@@ -499,12 +553,12 @@ def build_parser():
     p.add_argument("--file", default=DEFAULT_FILE, help="本地快照文件路径，默认 %s" % DEFAULT_FILE)
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sp = sub.add_parser("pull", help="从手机下载目录拉取快照")
+    sp = sub.add_parser("pull", help="让 App 导出最新快照并拉取到电脑")
     sp.add_argument("--output", default=None)
     sp.add_argument("--device", default=None, help="adb 设备序列号（多设备时指定）")
     sp.set_defaults(func=cmd_pull)
 
-    sp = sub.add_parser("push", help="把快照推回手机下载目录（之后在 App 里导入确认）")
+    sp = sub.add_parser("push", help="把快照推给 App 并直接合并落库（无界面）")
     sp.add_argument("--input", default=None)
     sp.add_argument("--device", default=None)
     sp.set_defaults(func=cmd_push)
