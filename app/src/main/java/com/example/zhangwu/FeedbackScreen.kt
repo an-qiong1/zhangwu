@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -96,11 +95,10 @@ fun FeedbackScreen(
         ) {
 
             // 1. 反馈类型选择
-            Card(
+            CommonCard(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface),
-                shape = MaterialTheme.shapes.large,
-                elevation = CardDefaults.cardElevation(4.dp)
+                // 统一：表单页卡片 12dp（与本页输入框、按钮同一档）
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp)
@@ -159,7 +157,7 @@ fun FeedbackScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 )

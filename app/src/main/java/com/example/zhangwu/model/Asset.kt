@@ -82,7 +82,11 @@ private val assetGson get() = com.example.zhangwu.GsonProvider.gson
 
 fun AssetEntity.toAsset(): Asset {
     val type = object : TypeToken<List<String>>() {}.type
-    val tags = assetGson.fromJson(this.tags, type) as List<String>
+    // 修复：tags 为空串/坏 JSON 时 fromJson 返回 null，直接强转会 ClassCastException 崩在读列表上，
+    // 这里统一兜底成空标签列表，脏数据不再拖垮首页。
+    val tags: List<String> = runCatching {
+        assetGson.fromJson<List<String>>(this.tags, type)
+    }.getOrNull()?.filterNotNull() ?: emptyList()
     return Asset(
         id = this.id.toInt(),
         name = this.name,

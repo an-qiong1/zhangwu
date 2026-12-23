@@ -10,7 +10,8 @@ import android.content.Context
 @Database(
     entities = [AssetEntity::class, WishEntity::class, CategoryEntity::class],
     version = 8,
-    exportSchema = false
+    // 新增：导出 schema JSON 到 app/schemas/，作为改表与迁移校验的对照基线
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun assetDao(): AssetDao
@@ -23,6 +24,9 @@ abstract class AppDatabase : RoomDatabase() {
 
         /**
          * 版本 2 → 3 迁移：新增 wishes 表用于持久化心愿单
+         * 修复：icon 默认值由 emoji 字面量改为纯 ASCII 空串。
+         * 原 `DEFAULT '❤️'` 是非 ASCII 字面量，在 GBK 环境下曾写坏成问号（AGENTS 9 节反面案例）；
+         * Room 插入时总是显式列出 icon 列，实际默认图标由 WishEntity/WishItem 的 Kotlin 默认值填充。
          */
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -34,7 +38,7 @@ abstract class AppDatabase : RoomDatabase() {
                         price REAL NOT NULL,
                         targetDate TEXT NOT NULL,
                         isPurchased INTEGER NOT NULL DEFAULT 0,
-                        icon TEXT NOT NULL DEFAULT '❤️',
+                        icon TEXT NOT NULL DEFAULT '',
                         remark TEXT NOT NULL DEFAULT '',
                         imageUri TEXT NOT NULL DEFAULT ''
                     )

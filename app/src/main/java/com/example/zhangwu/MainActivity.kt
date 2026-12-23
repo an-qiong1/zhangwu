@@ -1,7 +1,6 @@
 package com.example.zhangwu
 
 import android.os.Bundle
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -34,6 +33,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.zhangwu.webdav.AutoSyncHelper
 import com.example.zhangwu.viewmodel.AssetViewModel
 import com.example.zhangwu.viewmodel.WishViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -44,11 +44,18 @@ class MainActivity : ComponentActivity() {
     // WebDAV 自动同步助手
     private lateinit var autoSyncHelper: AutoSyncHelper
 
+    // 改造（T14）：进前台后延迟探测云端备份的任务句柄。
+    // 快速切后台时取消它，避免"切一下跳一次网络请求 + 弹一次提示"。
+    private var pendingFirstSyncJob: Job? = null
+
     // ProcessLifecycleObserver：监听 APP 前后台切换
     private val appLifecycleObserver = object : LifecycleObserver {
         @OnLifecycleEvent(Lifecycle.Event.ON_STOP)
         fun onAppBackgrounded() {
-            // 退出 APP 时自动上传到坚果云
+            // 改造（T14）：还没跑到的探测直接取消，退出时只关心上传
+            pendingFirstSyncJob?.cancel()
+            pendingFirstSyncJob = null
+            // 退出 APP 时自动上传到坚果云（内部有锁 + 指纹比对，重复触发不会重复传）
             lifecycleScope.launch {
                 autoSyncHelper.autoUpload()
             }
@@ -57,7 +64,9 @@ class MainActivity : ComponentActivity() {
         @OnLifecycleEvent(Lifecycle.Event.ON_START)
         fun onAppForegrounded() {
             // 修复：进入 APP 时检查首次同步，延迟 3 秒再跑，别跟首屏抢资源（冷启动提速）
-            lifecycleScope.launch {
+            // 改造（T14）：已有待执行任务就不重复排队
+            if (pendingFirstSyncJob?.isActive == true) return
+            pendingFirstSyncJob = lifecycleScope.launch {
                 delay(3000)
                 val needRestore = autoSyncHelper.checkFirstSync()
                 if (needRestore) {
@@ -76,7 +85,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // 启用 Android 15/16 默认的沉浸式边缘到边缘显示 (Edge-to-Edge)
         enableEdgeToEdge()
-        Log.d("MainActivity", "onCreate started")
         super.onCreate(savedInstanceState)
 
         // 初始化自动同步助手

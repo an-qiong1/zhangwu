@@ -25,14 +25,20 @@ class WebDavSyncManager(private val context: Context) {
     // 兼容旧云端纯 JSON 备份
     private val legacyRemoteFileName = "zhangwu_backup.json"
 
-    /** 获取当前配置（一次性读取） */
-    suspend fun getConfig(): WebDavConfig = configRepo.configFlow.first()
+    /** 获取当前配置（一次性读取，密码已在仓库层解密） */
+    suspend fun getConfig(): WebDavConfig = configRepo.loadConfig()
 
     /** 保存配置 */
     suspend fun saveConfig(config: WebDavConfig) = configRepo.saveConfig(config)
 
     /** 获取上次同步时间 */
     suspend fun getLastSyncTime(): String = configRepo.lastSyncTimeFlow.first()
+
+    /** 新增（T14）：上次提示"云端有备份"的时间戳，0 表示没提示过 */
+    suspend fun getCloudPromptedAt(): Long = configRepo.getCloudPromptedAt()
+
+    /** 新增（T14）：记录一次云端备份探测，用于节流 */
+    suspend fun markCloudPrompted(now: Long) = configRepo.markCloudPrompted(now)
 
     /** 测试连接 */
     suspend fun testConnection(): WebDavResult<Unit> = withContext(Dispatchers.IO) {

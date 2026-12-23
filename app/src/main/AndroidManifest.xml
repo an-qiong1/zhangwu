@@ -3,9 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools"
     package="com.example.zhangwu">
 
-    <!-- 保存图片到相册所需权限（适配所有Android版本） -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
+    <!-- 修复：删除 READ/WRITE_EXTERNAL_STORAGE（minSdk 36 下已无效）。
+         保存收款码走 MediaStore（分区存储，无需权限），选图走 GetContent + app 私有目录。 -->
     <!-- WebDAV 坚果云同步所需网络权限 -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -18,8 +17,7 @@
         android:label="@string/app_name"
         android:roundIcon="@drawable/ic_app_icon"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Zhangwu"
-        android:requestLegacyExternalStorage="true">
+        android:theme="@style/Theme.Zhangwu">
         <activity
             android:name=".MainActivity"
             android:exported="true"

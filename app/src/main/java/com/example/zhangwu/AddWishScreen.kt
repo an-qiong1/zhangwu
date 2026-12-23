@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.zhangwu.model.WishItem
+import com.example.zhangwu.ui.theme.LocalExtendedColors
 import com.example.zhangwu.viewmodel.WishViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
@@ -46,6 +47,7 @@ fun AddWishScreen(
     onSaveWishlist: (WishItem) -> Unit
 ) {
     val context = LocalContext.current
+    val extended = LocalExtendedColors.current
     val scrollState = rememberScrollState()
     // 表单状态
     var name by remember { mutableStateOf("") }
@@ -106,10 +108,9 @@ fun AddWishScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 新增：快速添加入口（粘贴文本 / 购物截图 OCR → 自动填表）
-            Card(
+            CommonCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -131,10 +132,9 @@ fun AddWishScreen(
                 }
             }
             // 1. 图片上传区域
-            Card(
+            CommonCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -227,7 +227,8 @@ fun AddWishScreen(
             )
             Spacer(modifier = Modifier.height(24.dp))
             
-            // 保存按钮
+            // 保存按钮；必填未齐时禁用，走禁用档配色
+            val canSave = name.isNotBlank() && price.isNotBlank()
             Button(
                 onClick = {
                     // 修复：添加心愿页的数据回传逻辑
@@ -248,9 +249,14 @@ fun AddWishScreen(
                         Toast.makeText(context, "请填写完整基础信息", Toast.LENGTH_SHORT).show()
                     }
                 },
+                enabled = canSave,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary), // 深色模式适配：使用动态主题色
-                shape = RoundedCornerShape(12.dp)
+                colors = ButtonDefaults.buttonColors(
+                    disabledContainerColor = extended.primaryDisabled,
+                    disabledContentColor = extended.disabledText
+                ), // 深色模式适配：使用动态主题色
+                // 统一：主按钮圆角与资产表单页一致（16dp），不再用 12dp
+                shape = MaterialTheme.shapes.medium
             ) {
                 Text("保存")
             }

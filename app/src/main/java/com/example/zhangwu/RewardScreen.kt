@@ -164,9 +164,9 @@ fun RewardScreen(
                 RewardCard(
                     title = "支付宝支付",
                     resId = alipayQrRes,
-                    // 统一：颜色走主题色板，不再硬编码支付宝蓝
-                    bgColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    textColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    // 统一：与微信卡同走主色浅底，不用点缀紫
+                    bgColor = MaterialTheme.colorScheme.primaryContainer,
+                    textColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onQrClick = {
                         isWechatQr = false
                         showBigQr = true
@@ -282,15 +282,14 @@ fun RewardCard(
     onDownloadClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    CommonCard(
         modifier = modifier.fillMaxWidth(),
-        // 与其他展示卡统一 20dp 圆角 + 4dp 阴影
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.cardElevation(4.dp)
+        containerColor = bgColor,
+        // 统一：展示卡圆角 20dp（与首页总览卡、设置页卡片同档）
+        shape = MaterialTheme.shapes.large
     ) {
         Column(
             modifier = Modifier
-                .background(bgColor)
                 .padding(bottom = 16.dp), // 优化底部内边距
             horizontalAlignment = Alignment.CenterHorizontally
         ) {

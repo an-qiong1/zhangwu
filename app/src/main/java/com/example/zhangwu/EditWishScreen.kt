@@ -25,6 +25,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.zhangwu.model.WishItem
+import com.example.zhangwu.ui.theme.ButtonLabel
+import com.example.zhangwu.ui.theme.LocalExtendedColors
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import java.util.Date
@@ -57,6 +59,7 @@ fun EditWishScreen(
     onPurchaseWish: (WishItem, String, Long, Int) -> Unit = { _, _, _, _ -> }
 ) {
     val context = LocalContext.current
+    val extended = LocalExtendedColors.current
     // 表单状态
     var name by remember { mutableStateOf(wish.name) }
     var price by remember { mutableStateOf(if (wish.price % 1.0 == 0.0) wish.price.toLong().toString() else wish.price.toString()) }
@@ -131,10 +134,9 @@ fun EditWishScreen(
                 .padding(16.dp)
         ) {
                 // 图片上传区域
-                Card(
+                CommonCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Column(
                     modifier = Modifier
@@ -235,12 +237,12 @@ fun EditWishScreen(
                     Button(
                         onClick = { showPurchaseDialog = true },
                         modifier = Modifier.fillMaxWidth().height(56.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
-                        shape = RoundedCornerShape(12.dp)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = MaterialTheme.shapes.medium
                     ) {
                         Icon(Icons.Default.ShoppingCart, contentDescription = "购买")
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("标记为已购买", fontSize = 16.sp, fontWeight = MaterialTheme.typography.labelLarge.fontWeight)
+                        Text("标记为已购买", style = ButtonLabel)
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                 }
@@ -255,22 +257,27 @@ fun EditWishScreen(
                     },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = MaterialTheme.shapes.medium
                 ) {
                     Icon(Icons.Default.Delete, contentDescription = "删除")
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("删除心愿", fontSize = 16.sp, fontWeight = MaterialTheme.typography.labelLarge.fontWeight)
+                    Text("删除心愿", style = ButtonLabel)
                 }
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // 保存按钮
+                // 保存按钮；必填未齐时禁用，走禁用档配色
+                val canSave = name.isNotBlank() && price.isNotBlank()
                 Button(
                     onClick = { saveWish() },
+                    enabled = canSave,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary), // 深色模式适配：使用动态主题色
-                    shape = RoundedCornerShape(12.dp)
+                    colors = ButtonDefaults.buttonColors(
+                        disabledContainerColor = extended.primaryDisabled,
+                        disabledContentColor = extended.disabledText
+                    ), // 深色模式适配：使用动态主题色
+                    shape = MaterialTheme.shapes.medium
                 ) {
-                    Text("保存修改", fontSize = 16.sp, fontWeight = MaterialTheme.typography.labelLarge.fontWeight)
+                    Text("保存修改", style = ButtonLabel)
                 }
                 
                 // 日期选择器

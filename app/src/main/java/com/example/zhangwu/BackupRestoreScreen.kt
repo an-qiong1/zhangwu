@@ -184,11 +184,8 @@ fun BackupRestoreScreen(
                 // ========== 本地备份 ==========
                 CommonSectionTitle("本地备份")
                 // 统一：展示卡 20dp 圆角 + 4dp 阴影，分组列表带分割线，与设置页一致
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(4.dp)
+                CommonCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
                         // 修复：点击必须显式走 onClick，写成尾随 lambda 会绑定到 trailing 插槽，导致每次重组都启动文件选择器
@@ -207,7 +204,7 @@ fun BackupRestoreScreen(
                             title = "导入数据恢复",
                             subtitle = "从本地 zip 文件恢复（含图片，覆盖当前）",
                             icon = Icons.Default.Upload,
-                            tint = MaterialTheme.colorScheme.tertiary,
+                            tint = MaterialTheme.colorScheme.primary,
                             onClick = {
                                 importFileLauncher.launch(arrayOf("application/zip", "application/json", "application/octet-stream"))
                             }
@@ -217,11 +214,8 @@ fun BackupRestoreScreen(
 
                 // ========== WebDAV 坚果云同步 ==========
                 CommonSectionTitle("坚果云 WebDAV 同步")
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(4.dp)
+                CommonCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
                         // 配置状态行（配置按钮不触发整行点击，单独布局）
@@ -238,20 +232,19 @@ fun BackupRestoreScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     if (webDavConfig.isConfigured) "已配置" else "未配置",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
+                                    style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     if (webDavConfig.isConfigured) "账号：${webDavConfig.username}"
                                     else "请点击右侧按钮配置坚果云账号",
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 if (lastSyncTime.isNotEmpty()) {
                                     Text(
                                         "上次同步：$lastSyncTime",
-                                        fontSize = 11.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -268,7 +261,7 @@ fun BackupRestoreScreen(
                             title = "上传到坚果云",
                             subtitle = "把当前数据同步到云端（覆盖）",
                             icon = Icons.Default.CloudUpload,
-                            tint = MaterialTheme.colorScheme.tertiary,
+                            tint = MaterialTheme.colorScheme.primary,
                             onClick = {
                                 if (!webDavConfig.isConfigured) {
                                     Toast.makeText(context, "请先配置坚果云账号", Toast.LENGTH_SHORT).show()
@@ -349,7 +342,7 @@ fun BackupRestoreScreen(
                             Icon(
                                 imageVector = if (isError) Icons.Default.Error else Icons.Default.CheckCircle,
                                 contentDescription = null,
-                                tint = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                                tint = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(28.dp)
                             )
                         }
@@ -489,9 +482,17 @@ private fun WebDavConfigDialog(
                 )
                 Text(
                     "提示：应用专用密码需在坚果云网页端「安全选项」中创建",
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                // 新增：密码已加密落盘，恢复数据/换机后 Keystore 主密钥失效会读不出，提示重填
+                if (initialConfig.passwordNeedsReentry) {
+                    Text(
+                        "原密码已加密保存且本机解不开（多为恢复备份或重装造成），请重新填写一次应用专用密码",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {

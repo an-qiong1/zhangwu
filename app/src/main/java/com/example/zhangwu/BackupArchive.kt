@@ -3,7 +3,10 @@ package com.example.zhangwu
 import com.example.zhangwu.model.Asset
 import com.example.zhangwu.model.WishItem
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -28,6 +31,10 @@ object BackupArchive {
     const val JSON_ENTRY = "backup.json"
     const val IMAGES_DIR = "images"
     private const val IMAGE_URI_PREFIX = "images/"
+    /** 当前备份格式版本（与 BackupData.version 默认值保持一致） */
+    const val CURRENT_VERSION = 3
+    /** 心愿图标默认值：纯 ASCII 限定在数据库层，业务层仍用这个 emoji */
+    private const val WISH_DEFAULT_ICON = "❤️"
 
     /**
      * 打包：把 [data] 序列化成 backup.json，并把其中指向真实图片文件的 imageUri
@@ -70,10 +77,7 @@ object BackupArchive {
     fun unpack(zipBytes: ByteArray, imagesDir: File, gson: Gson): BackupData {
         if (!isZip(zipBytes)) {
             // 旧格式：纯 JSON，无图片可还原，imageUri 原样保留（死路径会由卡片侧回落成图标）
-            val json = String(zipBytes, Charsets.UTF_8)
-            val type = object : TypeToken<BackupData>() {}.type
-            return gson.fromJson<BackupData>(json, type)
-                ?: throw IllegalArgumentException("备份文件解析失败")
+            return decode(String(zipBytes, Charsets.UTF_8), gson)
         }
 
         var json = ""
@@ -99,9 +103,7 @@ object BackupArchive {
         }
         if (json.isBlank()) throw IllegalArgumentException("备份包缺少 backup.json")
 
-        val type = object : TypeToken<BackupData>() {}.type
-        val data = gson.fromJson<BackupData>(json, type)
-            ?: throw IllegalArgumentException("备份文件解析失败")
+        val data = decode(json, gson)
 
         val restoredAssets = data.assets.map { it.copy(imageUri = restoreOneImage(it.imageUri, imagesDir)) }
         val restoredWishes = data.wishlist.map { it.copy(imageUri = restoreOneImage(it.imageUri, imagesDir) ?: "") }
@@ -111,6 +113,64 @@ object BackupArchive {
     /** 是否 zip 格式（前两字节 PK） */
     fun isZip(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
+
+    /**
+     * 新增：带默认值兜底的 JSON 解码。
+     *
+     * Gson 反序列化 Kotlin data class 时走 Unsafe 分配、不跑构造器，所以 data class 里的默认值
+     * （includeInSummary=true、tags=emptyList、version=3）在"老备份缺字段"时不生效：
+     * 布尔会变成 false、List 会变成 null（下游 `.tags` 直接 NPE，总览金额也会归零）。
+     * 这里先把缺的字段补成当前版本的默认值，再交给 Gson 解析，老备份（如 1.2 版没有
+     * includeInSummary）恢复后语义与旧版一致。
+     */
+    fun decode(json: String, gson: Gson): BackupData {
+        val root = runCatching { JsonParser.parseString(json).asJsonObject }.getOrElse {
+            throw IllegalArgumentException("备份文件解析失败")
+        }
+
+        if (!root.has("version")) root.addProperty("version", CURRENT_VERSION)
+        if (!root.has("backupTime") || root.get("backupTime").isJsonNull) root.addProperty("backupTime", "")
+        if (!root.has("categories") || !root.get("categories").isJsonArray) root.add("categories", JsonArray())
+        if (!root.has("assets") || !root.get("assets").isJsonArray) root.add("assets", JsonArray())
+        if (!root.has("wishlist") || !root.get("wishlist").isJsonArray) root.add("wishlist", JsonArray())
+
+        root.getAsJsonArray("assets").forEach { el ->
+            val o = el.asJsonObject
+            putDefault(o, "includeInSummary", JsonPrimitive(true))
+            putDefault(o, "purchasePrice", JsonPrimitive(0.0))
+            putDefault(o, "purchaseDate", JsonPrimitive(0L))
+            putDefault(o, "expectedYears", JsonPrimitive(0))
+            fillTextIfBlank(o, "name", "")
+            fillTextIfBlank(o, "category", "未分类")
+            fillTextIfBlank(o, "status", "服役中")
+            fillTextIfBlank(o, "remark", "")
+            if (!o.has("tags") || !o.get("tags").isJsonArray) o.add("tags", JsonArray())
+        }
+
+        root.getAsJsonArray("wishlist").forEach { el ->
+            val o = el.asJsonObject
+            putDefault(o, "price", JsonPrimitive(0.0))
+            putDefault(o, "isPurchased", JsonPrimitive(false))
+            fillTextIfBlank(o, "name", "")
+            fillTextIfBlank(o, "targetDate", "")
+            fillTextIfBlank(o, "icon", WISH_DEFAULT_ICON)
+            fillTextIfBlank(o, "remark", "")
+            fillTextIfBlank(o, "imageUri", "")
+        }
+
+        return gson.fromJson(root, BackupData::class.java)
+            ?: throw IllegalArgumentException("备份文件解析失败")
+    }
+
+    private fun fillTextIfBlank(obj: JsonObject, key: String, fallback: String) {
+        val value = obj.get(key)
+        if (value == null || value.isJsonNull) obj.addProperty(key, fallback)
+    }
+
+    /** 缺字段才补默认值（Gson 2.10 的 JsonObject 没有 putIfAbsent） */
+    private fun putDefault(obj: JsonObject, key: String, value: JsonPrimitive) {
+        if (!obj.has(key)) obj.add(key, value)
+    }
 
     // ---------- 纯逻辑：供单测直接覆盖 ----------
 

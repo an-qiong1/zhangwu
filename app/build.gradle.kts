@@ -48,6 +48,18 @@ configure<ApplicationExtension> {
         // 新增：设置页要读 BuildConfig.VERSION_NAME 显示版本号
         buildConfig = true
     }
+
+    testOptions {
+        unitTests {
+            // 新增：Robolectric 跑 Room 迁移单测需要真实资源与资源 id
+            isIncludeAndroidResources = true
+        }
+    }
+}
+
+// 新增：Room schema 导出目录（exportSchema=true 后必须指定，否则编译期报错）
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -78,6 +90,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.room.testing)
+    // 新增：迁移单测要在 JVM 上跑真实 SQLite（Robolectric 提供），不依赖真机
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.test:core:1.6.1")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

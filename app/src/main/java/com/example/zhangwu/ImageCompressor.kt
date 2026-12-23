@@ -6,7 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
-import android.util.Log
+import com.example.zhangwu.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -52,7 +52,7 @@ object ImageCompressor {
             // 一次性读成字节数组，后续取尺寸、解码、读 EXIF 都从同一份字节走，彻底绕开流限制。
             val bytes = resolver.openInputStream(sourceUri)?.use { it.readBytes() } ?: return null
             if (bytes.isEmpty()) {
-                Log.w(TAG, "compress failed: empty input")
+                AppLog.w(TAG, "compress failed: empty input")
                 return null
             }
 
@@ -60,7 +60,7 @@ object ImageCompressor {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                Log.w(TAG, "compress failed: decode bounds")
+                AppLog.w(TAG, "compress failed: decode bounds")
                 return null
             }
 
@@ -71,7 +71,7 @@ object ImageCompressor {
             }
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
             val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: run {
-                Log.w(TAG, "compress failed: decode bitmap")
+                AppLog.w(TAG, "compress failed: decode bitmap")
                 return null
             }
 
@@ -98,7 +98,7 @@ object ImageCompressor {
             Uri.fromFile(out)
         } catch (e: Exception) {
             // 日志只打异常类型，不打 URI、路径或图片内容
-            Log.w(TAG, "compress failed: ${e.javaClass.simpleName}")
+            AppLog.w(TAG, "compress failed: ${e.javaClass.simpleName}")
             null
         }
     }
@@ -131,7 +131,7 @@ object ImageCompressor {
                 Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
             }
         } catch (e: Exception) {
-            Log.w(TAG, "exif rotation skipped: ${e.javaClass.simpleName}")
+            AppLog.w(TAG, "exif rotation skipped: ${e.javaClass.simpleName}")
             bitmap
         }
     }

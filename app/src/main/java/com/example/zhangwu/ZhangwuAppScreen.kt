@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -16,6 +15,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -54,7 +56,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.luminance
@@ -68,7 +69,12 @@ import androidx.core.view.WindowCompat
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.zhangwu.model.Asset
+import com.example.zhangwu.ui.theme.ButtonLabel
+import com.example.zhangwu.ui.theme.NumberMedium
+import com.example.zhangwu.ui.theme.NumberSmall
 import com.example.zhangwu.ui.theme.ZhangwuTheme
+import com.example.zhangwu.ui.theme.Motion
+import com.example.zhangwu.ui.theme.LocalExtendedColors
 import com.example.zhangwu.viewmodel.AssetViewModel
 import android.widget.Toast
 import com.example.zhangwu.AddAssetScreen
@@ -116,13 +122,8 @@ enum class SubScreenType {
     SEARCH_WISHLIST
 }
 
-// 页面转场规格：右侧滑入、左侧滑出，200ms 缓动（页面级动画，不挂在列表滑动路径上）
-private val SubScreenTransitionSpec = tween<IntOffset>(200, easing = FastOutSlowInEasing)
-
-// 三个一级页统一转场节奏：相邻页横移 / 跨页淡入淡出共用一套时长与缓动，避免一快一慢的割裂感
-private const val PageSlideMs = 280
-private const val PageFadeOutMs = 110
-private const val PageFadeInMs = 150
+// 页面级转场：横移/滑入滑出走 Slow 档；淡入淡出走 Base 档（档位与曲线见 Motion.kt）
+private val SubScreenTransitionSpec = tween<IntOffset>(Motion.SlowMs, easing = Motion.FadeEasing)
 
 @Composable
 fun ZhangwuAppScreen(
@@ -140,10 +141,7 @@ fun ZhangwuAppScreen(
 fun HorizontalScrollableCategoryBar(
     categories: List<String>,
     selectedCategory: String,
-    onCategorySelect: (String) -> Unit,
-    servingColor: Color, // 改造：接收新的状态颜色
-    retiredColor: Color, // 改造：接收新的状态颜色
-    soldColor: Color // 改造：接收新的状态颜色
+    onCategorySelect: (String) -> Unit
 ) {
     // 使用横向滚动布局
     Row(
@@ -154,45 +152,39 @@ fun HorizontalScrollableCategoryBar(
     ) {
         categories.forEach { category ->
             val isSelected = selectedCategory == category
-            val chipColor = when (category) {
-                "通勤代步" -> servingColor // 改造：使用新的状态颜色
-                "文娱数码" -> retiredColor // 改造：使用新的状态颜色
-                "穿戴配饰" -> soldColor // 改造：使用新的状态颜色
-                else -> servingColor // 改造：使用新的状态颜色
+            // 按压深一档：选中实心主色按下时换 primaryPressed，波纹仍由 clickable 自带 ripple 承担
+            val interactionSource = remember { MutableInteractionSource() }
+            val pressed by interactionSource.collectIsPressedAsState()
+            val extended = LocalExtendedColors.current
+            val container = when {
+                isSelected && pressed -> extended.primaryPressed
+                isSelected -> MaterialTheme.colorScheme.primary
+                else -> Color.Transparent
             }
-            
-            // 修复：移除描边/边框，使用Material You动态取色
-            // 修复：去掉 animateContentSize（200ms 过渡在滑动时是每帧负担），极致轻量
-            Surface(
+
+            Row(
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.large) // 风格改造：使用大圆角
-                    .clickable(onClick = { onCategorySelect(category) }),
-                color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent, // 修复：选中态使用Material You动态主色，未选中态无背景
-                border = null // 修复：移除所有描边/边框
-            ) {
-                PaddingValues(horizontal = 16.dp, vertical = 8.dp).let { padding ->
-                    Text(
-                        category,
-                        fontSize = 14.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, // 修复：选中态使用onPrimary，未选中态使用onSurfaceVariant
-                        modifier = Modifier.padding(padding)
+                    .background(container)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                        onClick = { onCategorySelect(category) }
                     )
-                }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    category,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
 }
 
-/** 资产统计数据，单次遍历产出 */
-@Immutable
-private data class AssetStats(
-    val serving: Int,
-    val retired: Int,
-    val sold: Int,
-    val totalValue: Double,
-    val totalDailyCost: Double
-)
+// 新增：统计结果改用 AssetQuery.AssetSummary（原私有 AssetStats 已抽到 AssetQuery.kt，便于单测）
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -200,7 +192,8 @@ fun ItemCard(
     asset: Asset,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
-    isSelected: Boolean = false
+    isSelected: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     // 性能优化：缓存 Asset 计算属性，用 System.currentTimeMillis() 一次性快照，避免每次重组都 new Date()
     val usedDays = remember(asset.id, asset.purchaseDate) { asset.usedDays() }
@@ -208,12 +201,12 @@ fun ItemCard(
     val progress = remember(asset.id, asset.purchaseDate, asset.expectedYears) { asset.progress() }
     val dailyCost = remember(asset.id, asset.purchasePrice, asset.purchaseDate) { asset.dailyCost() }
 
-    // 修复：根据资产状态设置固定颜色，确保状态信息明显可见
-    val statusColor = when (asset.status) {
-        "服役中" -> Color(0xFF4ADE80) // 淡绿色
-        "已退役" -> Color(0xFFFDE68A) // 淡黄色
-        "已售出" -> Color(0xFFFCA5A5) // 淡红色
-        else -> Color(0xFF4ADE80) // 默认淡绿色
+    // 状态色取扩展语义 token：圆点/进度条/状态文字各用对应角色
+    val extended = LocalExtendedColors.current
+    val statusPair = when (asset.status) {
+        "已退役" -> extended.statusRetired
+        "已售出" -> extended.statusSold
+        else -> extended.statusActive
     }
 
     val categoryIcon = when (asset.category) {
@@ -240,22 +233,18 @@ fun ItemCard(
     val imageLoadable = remember(asset.imageUri) {
         asset.imageUri?.let { ImageCompressor.isLoadable(imageContext, Uri.parse(it)) } == true
     }
-    Card(
-        modifier = Modifier
+    CommonCard(
+        modifier = modifier
             .fillMaxWidth()
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
-        ),
-        shape = MaterialTheme.shapes.large
-        // 修复：滚动路径上的卡片不去画 4dp 阴影（每帧 overdraw），极致轻量
+        containerColor = if (isSelected) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            MaterialTheme.colorScheme.surface
+        }
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             // 选择状态指示
@@ -317,8 +306,7 @@ fun ItemCard(
                     // 第一行：名称
                     Text(
                         asset.name,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 2,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -327,24 +315,22 @@ fun ItemCard(
                     // 第二行：价格 + 已使用天数
                     Text(
                         "${asset.price} · 已用 ${usedDays} 天",
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // 第三行：日均成本（始终显示，基于实际使用天数）
+                    // 第三行：日均成本（中性数字，用主文字色，不跟随状态变色）
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             dailyCost,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = statusColor
+                            style = NumberMedium,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             "/天",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = statusColor,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 2.dp)
                         )
                     }
@@ -358,7 +344,7 @@ fun ItemCard(
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(MaterialTheme.shapes.small),
-                            color = statusColor,
+                            color = statusPair.bar,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -369,24 +355,13 @@ fun ItemCard(
                         ) {
                             Text(
                                 "已用 ${usedDays}/${totalDays} 天",
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(statusColor)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    asset.status,
-                                    fontSize = 12.sp,
-                                    color = statusColor,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
+                            StatusBadge(
+                                label = asset.status,
+                                status = statusPair
+                            )
                         }
                     } else {
                         // ===== 未设置年限：只显示状态 =====
@@ -396,18 +371,9 @@ fun ItemCard(
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(statusColor)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                asset.status,
-                                fontSize = 12.sp,
-                                color = statusColor,
-                                fontWeight = FontWeight.Medium
+                            StatusBadge(
+                                label = asset.status,
+                                status = statusPair
                             )
                         }
                     }
@@ -437,7 +403,7 @@ fun ZhangwuAppScreenContent(
         val from = pagerState.currentPage
         if (from == target) {
             if (pageAlpha.value != 1f) {
-                pageAlpha.animateTo(1f, tween(PageFadeInMs, easing = FastOutSlowInEasing))
+                pageAlpha.animateTo(1f, Motion.tweenBase<Float>())
             }
             return@LaunchedEffect
         }
@@ -446,13 +412,13 @@ fun ZhangwuAppScreenContent(
             if (pageAlpha.value != 1f) pageAlpha.snapTo(1f)
             pagerState.animateScrollToPage(
                 page = target,
-                animationSpec = tween(PageSlideMs, easing = FastOutSlowInEasing)
+                animationSpec = Motion.tweenSlow<Float>()
             )
         } else {
             // 跨页：先淡出，再直接定位到目标页，最后淡入，避免中间页从眼前飞过
-            pageAlpha.animateTo(0f, tween(PageFadeOutMs, easing = FastOutSlowInEasing))
+            pageAlpha.animateTo(0f, Motion.tweenBase<Float>())
             pagerState.scrollToPage(target)
-            pageAlpha.animateTo(1f, tween(PageFadeInMs, easing = FastOutSlowInEasing))
+            pageAlpha.animateTo(1f, Motion.tweenBase<Float>())
         }
     }
     // 滑页 → 回写 tab 选中态（用 settledPage，滑动过程中不来回闪）
@@ -525,80 +491,22 @@ fun ZhangwuAppScreenContent(
         allAssets
     ) {
         derivedStateOf {
-            // 1. 先分类筛选
-            val categoryFiltered = if (selectedCategory == "全部") allAssets
-            else allAssets.filter { it.category == selectedCategory }
-
-            // 2. 再标签筛选
-            val tagFiltered = if (selectedTag == "全部") categoryFiltered
-            else categoryFiltered.filter { it.tags.contains(selectedTag) }
-
-            // 3. 再排序（升序用 compareBy，降序用 compareByDescending，避免额外 reversed() 创建新 Comparator）
-            val ascendingComparator = compareBy { asset: Asset ->
-                when (currentSortType) {
-                    AssetSortType.ADD_TIME -> asset.id
-                    AssetSortType.PURCHASE_TIME -> asset.purchaseDate
-                    AssetSortType.DAILY_COST -> {
-                        val days = asset.usedDays()
-                        if (days > 0) asset.purchasePrice / days else Double.MAX_VALUE
-                    }
-                    AssetSortType.STATUS -> when (asset.status) {
-                        "服役中" -> 0
-                        "已退役" -> 1
-                        "已售出" -> 2
-                        else -> 3
-                    }
-                    AssetSortType.SERVICE_DURATION -> asset.usedDays()
-                    AssetSortType.VALUE -> asset.purchasePrice
-                }
-            }
-            val descendingComparator = compareByDescending { asset: Asset ->
-                when (currentSortType) {
-                    AssetSortType.ADD_TIME -> asset.id
-                    AssetSortType.PURCHASE_TIME -> asset.purchaseDate
-                    AssetSortType.DAILY_COST -> {
-                        val days = asset.usedDays()
-                        if (days > 0) asset.purchasePrice / days else Double.MAX_VALUE
-                    }
-                    AssetSortType.STATUS -> when (asset.status) {
-                        "服役中" -> 0
-                        "已退役" -> 1
-                        "已售出" -> 2
-                        else -> 3
-                    }
-                    AssetSortType.SERVICE_DURATION -> asset.usedDays()
-                    AssetSortType.VALUE -> asset.purchasePrice
-                }
-            }
-            if (isAscending) tagFiltered.sortedWith(ascendingComparator)
-            else tagFiltered.sortedWith(descendingComparator)
+            // 新增：筛选 / 排序抽到 AssetQuery，逻辑不变，方便纯 JVM 单测盯住
+            AssetQuery.filterAndSort(
+                assets = allAssets,
+                category = selectedCategory,
+                tag = selectedTag,
+                sortType = currentSortType,
+                ascending = isAscending
+            )
         }
     }
 
-    // 统计数据 - 性能优化：单次遍历 allAssets，5 个统计值一起算出
+    // 统计数据 - 性能优化：单次遍历 allAssets，5 个统计值一起算出（逻辑在 AssetQuery.summarize）
     val displayAssets = processedAssets
     val totalAssets = allAssets.size
     val stats by remember(allAssets) {
-        derivedStateOf {
-            var serving = 0; var retired = 0; var sold = 0
-            var valueSum = 0.0; var dailyCostSum = 0.0
-            for (a in allAssets) {
-                when (a.status) {
-                    "服役中" -> serving++
-                    "已退役" -> retired++
-                    "已售出" -> sold++
-                }
-                // 数量统计照算，金额与日均成本按 includeInSummary 开关决定是否计入总览
-                if (a.includeInSummary) {
-                    valueSum += a.purchasePrice
-                    val days = a.usedDays()
-                    if (days > 0) {
-                        dailyCostSum += a.purchasePrice / days
-                    }
-                }
-            }
-            AssetStats(serving, retired, sold, valueSum, dailyCostSum)
-        }
+        derivedStateOf { AssetQuery.summarize(allAssets) }
     }
     val servingCount = stats.serving
     val retiredCount = stats.retired
@@ -606,10 +514,11 @@ fun ZhangwuAppScreenContent(
     val totalValue = stats.totalValue
     val totalDailyCost = stats.totalDailyCost
 
-    // 修复：使用Material You动态取色，移除硬编码颜色
-    val currentServingColor = MaterialTheme.colorScheme.primary // 服役中：使用动态主色
-    val currentRetiredColor = MaterialTheme.colorScheme.secondary // 已退役：使用动态辅色
-    val currentSoldColor = MaterialTheme.colorScheme.tertiary // 已售出：使用动态第三色
+    // 进度条/分段条实色取 bar 角色（纯色块，浅色白底需可见）；分类图标另取 text
+    val extendedColors = LocalExtendedColors.current
+    val currentServingBar = extendedColors.statusActive.bar
+    val currentRetiredBar = extendedColors.statusRetired.bar
+    val currentSoldBar = extendedColors.statusSold.bar
 
     // 批量操作栏组件
     @Composable
@@ -733,17 +642,27 @@ fun ZhangwuAppScreenContent(
         ) {
             tabs.forEachIndexed { index, tab ->
                 val selected = selectedTab == index
+                // 新增：按压态与分类胶囊同口径——选中态按下深一档，未选中按下出一层极浅灰底，
+                // 波纹仍由 clickable 自带 ripple 承担（视觉反馈不叠加阴影，不引入新色值）。
+                val tabInteraction = remember(index) { MutableInteractionSource() }
+                val tabPressed by tabInteraction.collectIsPressedAsState()
+                val tabContainer = when {
+                    selected && tabPressed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    selected -> MaterialTheme.colorScheme.primaryContainer
+                    tabPressed -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                    else -> Color.Transparent
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .padding(vertical = 8.dp)
                         .clip(RoundedCornerShape(28.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else Color.Transparent
-                        )
-                        .clickable { selectedTab = index },
+                        .background(tabContainer)
+                        .clickable(
+                            interactionSource = tabInteraction,
+                            indication = LocalIndication.current
+                        ) { selectedTab = index },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -758,7 +677,7 @@ fun ZhangwuAppScreenContent(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         tab,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
@@ -814,15 +733,12 @@ fun ZhangwuAppScreenContent(
 
                         // 资产总览卡片（整宽）
                         item {
-                            // 风格改造：资产总览卡片，使用大圆角和柔和的背景色
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                shape = MaterialTheme.shapes.large,
-                                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp) // 风格改造：增加卡片阴影
+                            // 统一卡片：1dp 描边 + 1dp 轻阴影（深色无阴影）
+                            CommonCard(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) { // 统一：卡片内边距 16dp
-                                    Text("资产总览 ($servingCount/$totalAssets)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                    Text("资产总览 ($servingCount/$totalAssets)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     // 改造：总览卡信息层级——日均成本放大高亮（掌物特色：用越久越划算），总资产弱化
                                     Row(
                                         modifier = Modifier
@@ -832,29 +748,26 @@ fun ZhangwuAppScreenContent(
                                         verticalAlignment = Alignment.Bottom
                                     ) {
                                         Column {
-                                            Text("总资产", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                            Text("总资产", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
                                                 "¥ ${"%.1f".format(totalValue)}",
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 18.sp,
-                                                fontWeight = FontWeight.SemiBold
+                                                style = NumberSmall
                                             )
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
-                                            Text("日均成本", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                            Text("日均成本", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             Row(verticalAlignment = Alignment.Bottom) {
                                                 Text(
                                                     "¥ ${"%.2f".format(totalDailyCost)}",
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    fontSize = 30.sp,
-                                                    fontWeight = FontWeight.ExtraBold
+                                                    style = MaterialTheme.typography.headlineLarge,
+                                                    color = MaterialTheme.colorScheme.primary
                                                 )
                                                 Text(
                                                     "/天",
+                                                    style = MaterialTheme.typography.labelLarge,
                                                     color = MaterialTheme.colorScheme.primary,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Medium,
                                                     modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
                                                 )
                                             }
@@ -865,16 +778,16 @@ fun ZhangwuAppScreenContent(
                                         val servingRatio = if (totalAssets == 0) 0f else servingCount.toFloat() / totalAssets
                                         val retiredRatio = if (totalAssets == 0) 0f else retiredCount.toFloat() / totalAssets
                                         val soldRatio = if (totalAssets == 0) 0f else soldCount.toFloat() / totalAssets
-                                        Box(modifier = Modifier.weight(maxOf(0.001f, servingRatio)).height(6.dp).clip(MaterialTheme.shapes.small).background(currentServingColor)) // 改造：使用新的状态颜色
-                                        Spacer(modifier = Modifier.width(6.dp)) // 风格改造：增加间距
-                                        Box(modifier = Modifier.weight(maxOf(0.001f, retiredRatio)).height(6.dp).clip(MaterialTheme.shapes.small).background(currentRetiredColor)) // 改造：使用新的状态颜色
-                                        Spacer(modifier = Modifier.width(6.dp)) // 风格改造：增加间距
-                                        Box(modifier = Modifier.weight(maxOf(0.001f, soldRatio)).height(6.dp).clip(MaterialTheme.shapes.small).background(currentSoldColor)) // 改造：使用新的状态颜色
+                                        Box(modifier = Modifier.weight(maxOf(0.001f, servingRatio)).height(6.dp).clip(MaterialTheme.shapes.small).background(currentServingBar))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(modifier = Modifier.weight(maxOf(0.001f, retiredRatio)).height(6.dp).clip(MaterialTheme.shapes.small).background(currentRetiredBar))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(modifier = Modifier.weight(maxOf(0.001f, soldRatio)).height(6.dp).clip(MaterialTheme.shapes.small).background(currentSoldBar))
                                     }
-                                    Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) { // 风格改造：增加间距
-                                        Text("服役中 $servingCount", color = currentServingColor, fontSize = 12.sp) // 改造：使用新的状态颜色
-                                        Text("已退役 $retiredCount", color = currentRetiredColor, fontSize = 12.sp) // 改造：使用新的状态颜色
-                                        Text("已售出 $soldCount", color = currentSoldColor, fontSize = 12.sp) // 改造：使用新的状态颜色
+                                    Row(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { // 风格改造：增加间距
+                                        StatusBadge(label = "服役中 $servingCount", status = extendedColors.statusActive, showDot = false) // 状态胶囊：浅底+深色文字
+                                        StatusBadge(label = "已退役 $retiredCount", status = extendedColors.statusRetired, showDot = false)
+                                        StatusBadge(label = "已售出 $soldCount", status = extendedColors.statusSold, showDot = false)
                                     }
                                 }
                             }
@@ -897,10 +810,7 @@ fun ZhangwuAppScreenContent(
                                         selectedCategory = selectedCategory,
                                         onCategorySelect = { category ->
                                             categoryViewModel.selectCategory(category)
-                                        },
-                                        servingColor = currentServingColor,
-                                        retiredColor = currentRetiredColor,
-                                        soldColor = currentSoldColor
+                                        }
                                     )
                                 }
                                 // 右侧：筛选 + 排序按钮
@@ -962,6 +872,12 @@ fun ZhangwuAppScreenContent(
                         ) { asset ->
                             ItemCard(
                                 asset = asset,
+                                // 列表增删连贯动画：合拢用弹簧，淡入淡出走 base 档；仅单条增删生效
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = Motion.tweenBase(),
+                                    placementSpec = Motion.springMotion<IntOffset>(),
+                                    fadeOutSpec = Motion.tweenBase()
+                                ),
                                 onClick = {
                                     if (showBatchActions) {
                                         selectedAssets = if (selectedAssets.contains(asset)) {
@@ -1067,7 +983,6 @@ fun ZhangwuAppScreenContent(
                                 .align(Alignment.BottomEnd)
                                 // 改造：胶囊顶边在 88dp（16+72），按钮底边留 104dp，稳定留 16dp 间距
                                 .padding(bottom = 104.dp, end = 24.dp)
-                                .shadow(8.dp, RoundedCornerShape(16.dp))
                         ) {
                             Icon(Icons.Default.Add, contentDescription = "添加资产")
                         }
@@ -1082,7 +997,6 @@ fun ZhangwuAppScreenContent(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(bottom = 104.dp, end = 24.dp) // 与资产页保持一致
-                                .shadow(8.dp, RoundedCornerShape(16.dp))
                         ) {
                             Icon(Icons.Default.Add, contentDescription = "添加心愿")
                         }
@@ -1348,7 +1262,7 @@ fun ZhangwuAppScreenContent(
                                     selected = currentSortType == sortType,
                                     onClick = { currentSortType = sortType },
                                     colors = RadioButtonDefaults.colors(
-                                        selectedColor = currentServingColor // 改造：使用服役中颜色
+                                        selectedColor = MaterialTheme.colorScheme.primary
                                     )
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -1381,7 +1295,7 @@ fun ZhangwuAppScreenContent(
                                 onClick = { isAscending = false },
                                 label = { Text("倒序") },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = currentServingColor, // 改造：使用服役中颜色
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
                                     selectedLabelColor = Color.White
                                 ),
                                 border = null
@@ -1391,7 +1305,7 @@ fun ZhangwuAppScreenContent(
                                 onClick = { isAscending = true },
                                 label = { Text("正序") },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = currentServingColor, // 改造：使用服役中颜色
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
                                     selectedLabelColor = Color.White
                                 ),
                                 border = null
@@ -1407,11 +1321,11 @@ fun ZhangwuAppScreenContent(
                             .height(56.dp),
                         shape = MaterialTheme.shapes.medium,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = currentServingColor, // 改造：使用服役中颜色
+                            containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = Color.White
                         )
                     ) {
-                        Text("确定", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("确定", style = ButtonLabel)
                     }
                 }
             }
@@ -1465,7 +1379,7 @@ fun ZhangwuAppScreenContent(
                                     selected = selectedTag == tag,
                                     onClick = { selectedTag = tag },
                                     colors = RadioButtonDefaults.colors(
-                                        selectedColor = currentServingColor
+                                        selectedColor = MaterialTheme.colorScheme.primary
                                     )
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -1484,11 +1398,11 @@ fun ZhangwuAppScreenContent(
                             .height(56.dp),
                         shape = MaterialTheme.shapes.medium,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = currentServingColor,
+                            containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = Color.White
                         )
                     ) {
-                        Text("确定", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("确定", style = ButtonLabel)
                     }
                 }
             }
