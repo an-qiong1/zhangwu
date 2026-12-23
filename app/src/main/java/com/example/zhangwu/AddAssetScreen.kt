@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.zhangwu.model.Asset
+import com.example.zhangwu.ui.theme.ButtonLabel
+import com.example.zhangwu.ui.theme.LocalExtendedColors
 import com.example.zhangwu.viewmodel.CategoryViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
@@ -44,6 +46,7 @@ fun AddAssetScreen(
     onSaveAsset: (Asset) -> Unit
 ) {
     val context = LocalContext.current
+    val extended = LocalExtendedColors.current
     val scrollState = rememberScrollState()
     // 修复：添加CategoryViewModel实例，用于获取分类列表
     val categoryViewModel: CategoryViewModel = viewModel()
@@ -141,10 +144,9 @@ fun AddAssetScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 新增：快速添加入口（粘贴文本 / 购物截图 OCR → 自动填表）
-            Card(
+            CommonCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -166,10 +168,9 @@ fun AddAssetScreen(
                 }
             }
             // 1. 图片上传区域
-            Card(
+            CommonCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -238,7 +239,7 @@ fun AddAssetScreen(
                 onValueChange = { expectedYears = it.filter { c -> c.isDigit() } },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("预期使用年限（选填）") },
-                supportingText = { Text("留空则不计算日均成本和进度", fontSize = 11.sp) },
+                supportingText = { Text("留空则不计算日均成本和进度", style = MaterialTheme.typography.bodySmall) },
                 trailingIcon = { Text("年", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
@@ -323,10 +324,9 @@ fun AddAssetScreen(
                 shape = RoundedCornerShape(12.dp)
             )
             // 5. 资产状态选择
-            Card(
+            CommonCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("资产状态", style = MaterialTheme.typography.titleMedium)
@@ -342,10 +342,9 @@ fun AddAssetScreen(
                 }
             }
             // 新增：总览统计开关
-            Card(
+            CommonCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -372,10 +371,9 @@ fun AddAssetScreen(
             }
             // 6. 退役/售出补充信息
             if (assetStatus != "服役中") {
-                Card(
+                CommonCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -426,17 +424,23 @@ fun AddAssetScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
         }
-        // 8. 保存按钮（固定底部，不被遮挡）
+        // 8. 保存按钮（固定底部，不被遮挡）；必填未齐时禁用，走禁用档配色
+        val canSave = assetName.isNotBlank() && purchasePrice.isNotBlank() && purchaseDate.isNotBlank()
         Button(
             onClick = { saveAsset() },
+            enabled = canSave,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp)
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding(), // 核心修复3：适配底部手势栏安全区域
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                disabledContainerColor = extended.primaryDisabled,
+                disabledContentColor = extended.disabledText
+            )
         ) {
-            Text("保存资产", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("保存资产", style = ButtonLabel)
         }
     }
     // 日期选择器弹窗
@@ -545,7 +549,7 @@ fun AddAssetScreen(
                         .height(56.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("取消", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("取消", style = ButtonLabel)
                 }
             }
         }
@@ -635,7 +639,7 @@ fun AddAssetScreen(
                         .height(56.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("确定", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("确定", style = ButtonLabel)
                 }
             }
         }

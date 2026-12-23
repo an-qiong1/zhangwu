@@ -127,8 +127,8 @@ fun <T> CommonSearchScreen(
                             if (searchText.text.isEmpty()) {
                                 Text(
                                     text = searchHint,
+                                    style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 16.sp,
                                     maxLines = 1
                                 )
                             }
@@ -142,9 +142,8 @@ fun <T> CommonSearchScreen(
                                     .fillMaxWidth()
                                     .focusRequester(focusRequester),
                                 singleLine = true,
-                                textStyle = androidx.compose.ui.text.TextStyle(
-                                    color = MaterialTheme.colorScheme.onSurface, // 修复：统一使用onSurface，确保深浅色模式下都清晰可见
-                                    fontSize = 16.sp
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onSurface // 修复：统一使用onSurface，确保深浅色模式下都清晰可见
                                 ),
                                 decorationBox = { innerTextField ->
                                     // 改造：不显示任何装饰，完全自定义
@@ -180,8 +179,8 @@ fun <T> CommonSearchScreen(
                             ) {
                                 Text(
                                     text = "取消",
-                                    color = MaterialTheme.colorScheme.primary, // 修复：使用动态主题色，确保深色模式下显示正确
-                                    fontSize = 14.sp
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary // 修复：使用动态主题色，确保深色模式下显示正确
                                 )
                             }
                         }

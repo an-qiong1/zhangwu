@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.zhangwu.ui.theme.LocalExtendedColors
 import com.example.zhangwu.ui.theme.ZhangwuTheme
 import com.example.zhangwu.model.Asset
 import com.example.zhangwu.model.WishItem
@@ -40,6 +41,7 @@ fun SettingScreen(
     onRestoreSuccess: (List<Asset>, List<WishItem>, List<String>) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
+    val extended = LocalExtendedColors.current
     val themeViewModel: ThemeViewModel = viewModel()
     // 修复：选中态直接订阅 ViewModel，不再经 LocalThemeState 中转，避免切换时双路径状态不同步
     val viewModelThemeMode by themeViewModel.themeMode.collectAsState()
@@ -60,11 +62,8 @@ fun SettingScreen(
         // ===== 外观：主题模式 =====
         item {
             CommonSectionTitle("外观")
-            Card(
-                Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(4.dp)
+            CommonCard(
+                Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -102,16 +101,13 @@ fun SettingScreen(
         // ===== 数据管理 =====
         item {
             CommonSectionTitle("数据管理")
-            Card(
-                Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(4.dp)
+            CommonCard(
+                Modifier.fillMaxWidth()
             ) {
                 Column {
                     CommonSettingRow("分类管理", "整理资产分类", Icons.Default.Category, MaterialTheme.colorScheme.primary, onOpenCategoryManager)
                     SettingDivider()
-                    CommonSettingRow("备份与恢复", "导出到本地或坚果云", Icons.Default.Backup, MaterialTheme.colorScheme.tertiary, onOpenBackupRestore)
+                    CommonSettingRow("备份与恢复", "导出到本地或坚果云", Icons.Default.Backup, MaterialTheme.colorScheme.primary, onOpenBackupRestore)
                 }
             }
         }
@@ -119,11 +115,8 @@ fun SettingScreen(
         // ===== 其他 =====
         item {
             CommonSectionTitle("其他")
-            Card(
-                Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(4.dp)
+            CommonCard(
+                Modifier.fillMaxWidth()
             ) {
                 Column {
                     CommonSettingRow("问题反馈", "提建议或报告问题", Icons.Default.Feedback, MaterialTheme.colorScheme.primary, onOpenFeedback)
@@ -156,8 +149,8 @@ fun SettingScreen(
         item {
             Text(
                 "掌物 ${BuildConfig.VERSION_NAME} · 本地存储，数据只在你的设备上",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                color = extended.onSurfaceTertiary,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )

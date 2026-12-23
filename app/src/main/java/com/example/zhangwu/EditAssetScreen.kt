@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.zhangwu.model.Asset
+import com.example.zhangwu.ui.theme.ButtonLabel
+import com.example.zhangwu.ui.theme.LocalExtendedColors
 import com.example.zhangwu.viewmodel.CategoryViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
@@ -50,6 +52,7 @@ fun EditAssetScreen(
     onDeleteAsset: (Asset) -> Unit
 ) {
     val context = LocalContext.current
+    val extended = LocalExtendedColors.current
     val scrollState = rememberScrollState()
     // 修复：添加CategoryViewModel实例，用于获取分类列表
     val categoryViewModel: CategoryViewModel = viewModel()
@@ -145,10 +148,9 @@ fun EditAssetScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. 图片上传区域
-            Card(
+            CommonCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -217,7 +219,7 @@ fun EditAssetScreen(
                 onValueChange = { expectedYears = it.filter { c -> c.isDigit() } },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("预期使用年限（选填）") },
-                supportingText = { Text("留空则不计算日均成本和进度", fontSize = 11.sp) },
+                supportingText = { Text("留空则不计算日均成本和进度", style = MaterialTheme.typography.bodySmall) },
                 trailingIcon = { Text("年", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
@@ -300,10 +302,9 @@ fun EditAssetScreen(
                 shape = RoundedCornerShape(12.dp)
             )
             // 6. 资产状态选择
-            Card(
+            CommonCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("资产状态", style = MaterialTheme.typography.titleMedium)
@@ -319,10 +320,9 @@ fun EditAssetScreen(
                 }
             }
             // 新增：总览统计开关
-            Card(
+            CommonCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -349,10 +349,9 @@ fun EditAssetScreen(
             }
             // 7. 退役/售出补充信息
             if (assetStatus != "服役中") {
-                Card(
+                CommonCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -424,15 +423,21 @@ fun EditAssetScreen(
             ) {
                 Icon(Icons.Default.Delete, contentDescription = "删除")
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("删除资产", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("删除资产", style = ButtonLabel)
             }
-            // 保存按钮
+            // 保存按钮；必填未齐时禁用，走禁用档配色
+            val canSave = assetName.isNotBlank() && purchasePrice.isNotBlank() && purchaseDate.isNotBlank()
             Button(
                 onClick = { saveAsset() },
+                enabled = canSave,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    disabledContainerColor = extended.primaryDisabled,
+                    disabledContentColor = extended.disabledText
+                )
             ) {
-                Text("保存修改", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("保存修改", style = ButtonLabel)
             }
         }
     }
@@ -541,7 +546,7 @@ fun EditAssetScreen(
                         .height(56.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("取消", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("取消", style = ButtonLabel)
                 }
             }
         }
@@ -631,7 +636,7 @@ fun EditAssetScreen(
                         .height(56.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("确定", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("确定", style = ButtonLabel)
                 }
             }
         }

@@ -6,67 +6,34 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// 完整的 Material Design 3 排版系统
+// 排版档位对齐 DESIGN.md 第 4 节：
+// titleLarge 页面标题 22sp ExtraBold / titleMedium 卡片主标题 17sp SemiBold /
+// headlineLarge 关键数字 30sp ExtraBold / bodyLarge 正文 15sp /
+// bodyMedium 次要信息 13sp / bodySmall 极小标注 11sp。
 val Typography = Typography(
-    // 显示样式 - 最大文本
-    displayLarge = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 57.sp,
-        lineHeight = 64.sp,
-        letterSpacing = (-0.25).sp
-    ),
-    displayMedium = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 45.sp,
-        lineHeight = 52.sp,
-        letterSpacing = 0.sp
-    ),
-    displaySmall = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 36.sp,
-        lineHeight = 44.sp,
-        letterSpacing = 0.sp
-    ),
-
-    // 标题样式
+    // 关键数字（总览卡日均成本等）
     headlineLarge = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 32.sp,
-        lineHeight = 40.sp,
-        letterSpacing = 0.sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 28.sp,
-        lineHeight = 36.sp,
-        letterSpacing = 0.sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
-        fontSize = 24.sp,
-        lineHeight = 32.sp,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 30.sp,
+        lineHeight = 33.sp,
         letterSpacing = 0.sp
     ),
 
-    // 标题样式 (Material 3 中 title 替代了以前的 h6)
+    // 页面标题
     titleLarge = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.ExtraBold,
         fontSize = 22.sp,
-        lineHeight = 28.sp,
+        lineHeight = 27.sp,
         letterSpacing = 0.sp
     ),
+    // 卡片主标题
     titleMedium = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 17.sp,
+        lineHeight = 22.sp,
         letterSpacing = 0.15.sp
     ),
     titleSmall = TextStyle(
@@ -77,30 +44,32 @@ val Typography = Typography(
         letterSpacing = 0.1.sp
     ),
 
-    // 正文样式
+    // 正文 / 表单值
     bodyLarge = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
         letterSpacing = 0.5.sp
     ),
+    // 次要信息
     bodyMedium = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
         letterSpacing = 0.25.sp
     ),
+    // 极小标注（版本号等）
     bodySmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
         letterSpacing = 0.4.sp
     ),
 
-    // 标签样式
+    // 按钮标签
     labelLarge = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
@@ -122,4 +91,43 @@ val Typography = Typography(
         lineHeight = 16.sp,
         letterSpacing = 0.5.sp
     )
+)
+
+// 业务专用排版（Typography 标准档位装不下的按钮/数字场景）：
+// 业务页只引用这里的常量，不再手写 fontSize / fontWeight。
+
+/** 主按钮 / 对话框按钮文字：16sp Bold。 */
+val ButtonLabel = TextStyle(
+    fontFamily = FontFamily.Default,
+    fontWeight = FontWeight.Bold,
+    fontSize = 16.sp,
+    lineHeight = 22.sp,
+    letterSpacing = 0.15.sp
+)
+
+/** 统计大数字（心愿总数 / 总价）：24sp Bold。 */
+val NumberLarge = TextStyle(
+    fontFamily = FontFamily.Default,
+    fontWeight = FontWeight.Bold,
+    fontSize = 24.sp,
+    lineHeight = 29.sp,
+    letterSpacing = 0.sp
+)
+
+/** 卡片价格 / 日均成本：22sp Bold。 */
+val NumberMedium = TextStyle(
+    fontFamily = FontFamily.Default,
+    fontWeight = FontWeight.Bold,
+    fontSize = 22.sp,
+    lineHeight = 27.sp,
+    letterSpacing = 0.sp
+)
+
+/** 总览次要数字（总资产等）：18sp SemiBold。 */
+val NumberSmall = TextStyle(
+    fontFamily = FontFamily.Default,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 18.sp,
+    lineHeight = 23.sp,
+    letterSpacing = 0.sp
 )

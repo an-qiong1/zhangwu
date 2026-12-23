@@ -1,7 +1,6 @@
 package com.example.zhangwu
 
 import android.net.Uri
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -20,12 +19,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.zhangwu.model.WishItem
+import com.example.zhangwu.ui.theme.LocalExtendedColors
+import com.example.zhangwu.ui.theme.Motion
+import com.example.zhangwu.ui.theme.NumberLarge
+import com.example.zhangwu.ui.theme.StatusPair
 import com.example.zhangwu.viewmodel.WishViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -90,8 +92,7 @@ fun WishScreen(
                         Text(
                             text = "还没有心愿，去添加一个吧",
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 18.sp
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -115,6 +116,12 @@ fun WishScreen(
                     items(wishes, key = { it.id }) { wish ->
                         WishCard(
                             wish = wish,
+                            // 列表增删连贯动画：合拢用弹簧，淡入淡出走 base 档；仅单条增删生效
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = Motion.tweenBase(),
+                                placementSpec = Motion.springMotion<IntOffset>(),
+                                fadeOutSpec = Motion.tweenBase()
+                            ),
                             onClick = {
                                 if (showBatchActions) {
                                     val newSelectedWishes = if (selectedWishes.contains(wish)) {
@@ -167,17 +174,14 @@ fun WishOverviewCard(
     totalCount: Int,
     totalPrice: Double
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    CommonCard(
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 "心愿总览 ($totalCount)",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(
                 modifier = Modifier
@@ -186,21 +190,19 @@ fun WishOverviewCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("心愿总数", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text("心愿总数", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         "$totalCount 件",
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold
+                        style = NumberLarge
                     )
                 }
                 Column {
-                    Text("心愿总价", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text("心愿总价", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         "¥ ${"%.2f".format(totalPrice)}",
                         color = MaterialTheme.colorScheme.primary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold
+                        style = NumberLarge
                     )
                 }
             }
@@ -221,9 +223,20 @@ fun WishCard(
     // 新增：标记已购买回调
     onPurchase: () -> Unit = {},
     // 是否显示购买按钮（搜索界面传 false）
-    showPurchaseButton: Boolean = true
+    showPurchaseButton: Boolean = true,
+    modifier: Modifier = Modifier
 ) {
-    val statusColor = if (wish.isPurchased) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+    val extended = LocalExtendedColors.current
+    // 已购入=完成态绿（statusActive）；进行中=主色蓝，用 primaryContainer/onPrimaryContainer 成对对胶囊
+    val statusPair = if (wish.isPurchased) {
+        extended.statusActive
+    } else {
+        StatusPair(
+            text = MaterialTheme.colorScheme.onPrimaryContainer,
+            fill = MaterialTheme.colorScheme.primaryContainer,
+            bar = MaterialTheme.colorScheme.primary
+        )
+    }
     val statusText = if (wish.isPurchased) "已购入" else "进行中"
     // 价格格式化简化：整数不保留小数，非整数最多1位
     val priceLong = wish.price.toLong()
@@ -247,22 +260,18 @@ fun WishCard(
             .build()
     }
 
-    Card(
-        modifier = Modifier
+    CommonCard(
+        modifier = modifier
             .fillMaxWidth()
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
-        ),
-        shape = MaterialTheme.shapes.large
-        // 修复：滚动路径上的卡片不去画 4dp 阴影（每帧 overdraw），极致轻量
+        containerColor = if (isSelected) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            MaterialTheme.colorScheme.surface
+        }
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             // 选择状态指示
@@ -310,7 +319,7 @@ fun WishCard(
                         Icon(
                             Icons.Default.Favorite,
                             contentDescription = "心愿",
-                            tint = statusColor,
+                            tint = statusPair.text,
                             modifier = Modifier.size(48.dp)
                         )
                     }
@@ -324,25 +333,23 @@ fun WishCard(
                     // 第一行：名称（允许2行）
                     Text(
                         wish.name,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 2,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // 第二行：目标价格
+                    // 第二行：目标价格（中性次要信息）
                     Text(
                         "目标价 ¥$priceText",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = statusColor
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (wish.targetDate.isNotEmpty() && wish.targetDate != "null") {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             "目标日期 ${wish.targetDate}",
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -354,22 +361,11 @@ fun WishCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // 状态：小圆点 + 文字
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(statusColor)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                statusText,
-                                fontSize = 12.sp,
-                                color = statusColor,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                        // 状态：淡填充胶囊（与资产卡一致）
+                        StatusBadge(
+                            label = statusText,
+                            status = statusPair
+                        )
 
                         // 标记已购买（仅未购买且 showPurchaseButton=true 时显示）
                         if (!wish.isPurchased && showPurchaseButton) {
@@ -378,8 +374,7 @@ fun WishCard(
                                 label = {
                                     Text(
                                         "购入",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
+                                        style = MaterialTheme.typography.labelMedium
                                     )
                                 },
                                 leadingIcon = {

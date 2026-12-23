@@ -65,7 +65,7 @@ app/src/main/java/com/example/zhangwu/
 ├── database/                  # Room：Entity/Dao/Repository/Database
 ├── viewmodel/                 # AndroidViewModel + Flow/StateFlow
 ├── webdav/                    # WebDAV 配置、客户端、同步管理器、自动同步
-└── ui/theme/                  # Color/ColorConstants/Theme/Type
+└── ui/theme/                  # Theme（色板/形状）/ ExtendedColors（状态/禁用/按压）/ Type（排版）/ Motion（动效）
 ```
 
 - 新屏幕文件放 `com.example.zhangwu` 根包下，命名 `XxxScreen.kt`；数据类放 `model/`，持久化放 `database/`，状态放 `viewmodel/`。
@@ -77,14 +77,26 @@ app/src/main/java/com/example/zhangwu/
 
 ### 4.1 主题与颜色
 
+**颜色与组件的唯一权威文档是仓库根目录的 `DESIGN.md`（设计语言 v1，2026-12-22 拍板）。动任何颜色前先读它。**
+
+三条不可违反的硬规则：
+
+1. **不做玻璃 / 模糊材质**（用户拍板，永久不做）。底栏、弹窗、卡片一律实色 + 描边。
+2. **淡彩色只做填充，永不做文字**。状态文字走 `StatusPair.text` 档（浅色 `#16A34A / #D97706 / #DC2626`，深色 `#4ADE80 / #FDE68A / #FCA5A5`）；`StatusPair.bar` 档（浅色 `#15803D / #854D0E / #B91C1C`）只给进度条/纯色块，不做文字。
+3. **层级靠"1dp 描边 + 轻阴影"，不靠色差**。实测卡片与背景色差只有 1.08/1.12，撑不起层级。
+
+其余：
+
 - 统一包在 `ZhangwuTheme { }` 内，深浅色由 `ThemeViewModel` + 系统设置决定。
-- **优先用 `MaterialTheme.colorScheme.*`**（dynamicColor 已关闭，使用项目自带静态色板，深浅色切换即时生效）；不要在业务代码里写死 `Color(0xFF...)`。现存少量硬编码状态色是历史遗留，新代码别再增加。
+- **优先用 `MaterialTheme.colorScheme.*`**（dynamicColor 已关闭，使用项目自带静态色板，深浅色切换即时生效）；不要在业务代码里写死 `Color(0xFF...)`。
 - 语义约定：
   - `primary/onPrimary` — 主操作、选中态、FAB
   - `surface` — 卡片背景；`background` — 页面背景
   - `surfaceVariant/onSurfaceVariant` — 未选中按钮底、次要文字、占位图标
-  - `tertiary` — 已购入/完成态；`error` — 删除等危险操作
-- 状态色用 `ColorConstants.kt` / theme 里已有的定义，不要各页自定义。
+  - `error` — 删除等危险操作
+  - 状态色（服役中/已退役/已售出/已购入）一律走 `ExtendedColors.statusActive/statusRetired/statusSold`（`StatusPair` 文字/填充/进度条成套），**不再用 `tertiary` 承担完成态**；`tertiary` 仅作点缀紫，不承担状态语义
+- 状态色定义在 `ui/theme/ExtendedColors.kt`，中性/主色在 `Theme.kt`，不要各页自定义。
+- 深色模式**禁用阴影**（黑底黑影无效，只是多一层 overdraw），只保留描边。
 
 ### 4.2 形状与圆角
 
@@ -228,3 +240,65 @@ app/src/main/java/com/example/zhangwu/
 3. 有编译环境时跑 `./gradlew compileDebugKotlin`；无环境时如实说明"仅静态验证"。
 4. 用户要求"先诊断/先给方案"时，**只出报告不改代码**；报告写进 `工作空间/temp/zhangwu/`。
 5. Git：只提交本次改过的文件，逐文件 `git add <路径>`，禁止 `add -A`。
+
+## 14. 设计语言 v1（2026-12-22 拍板，权威文档 `DESIGN.md`）
+
+### 14.1 已定方向
+
+- **方向：内容优先 / 硬边界**（Linear、Things、Notion 一路），吸收 Material 3 的色调分层，**不采用** Expressive（大色块、强装饰）。
+- 现状定性：项目是「MD3 骨架 + 马卡龙品牌层」，不是教科书画风。允许定制，但定制必须写在 `DESIGN.md` 里，不许各页临时发挥。
+
+### 14.2 Token 速查
+
+| 项 | 浅色 | 深色 |
+|---|---|---|
+| 页面底 L0 | `#F4F6F9` | `#141414` |
+| 卡片 L1 | `#FFFFFF` + 1dp `#E2E6EC` + 1dp 阴影 | `#1F1F1F` + 1dp `#34383E`，无阴影 |
+| 内嵌块 L2 | `#EDF0F4` | `#272727` |
+| 正文 / 次要 | `#121212` 18.7 / `#4B5563` 7.6 | `#FFFFFF` 16.5 / `#C9CDD4` 10.3 |
+| 主色 | `#165DFF` 5.2 | `#63A3FF` 6.5 |
+| 状态文字（text） | `#16A34A` / `#D97706` / `#DC2626` | `#4ADE80` / `#FDE68A` / `#FCA5A5` |
+| 状态填充（fill） | `#E9F7EE` / `#FBF4E3` / `#FCEAEA` | `#1E3327` / `#332B18` / `#33201F` |
+| 进度条/色块（bar） | `#15803D` / `#854D0E` / `#B91C1C` | `#4ADE80` / `#FDE68A` / `#FCA5A5` |
+
+### 14.3 已否决的方案（别再提）
+
+- ❌ 玻璃 / 毛玻璃 / 模糊底栏（用户明确"以后都不做玻璃"）
+- ❌ 引入 Navigation-Compose 重做导航（改造大、收益低）
+- ❌ 引入 Lottie（体积换不来价值）
+- ❌ 3D 翻转、全屏爆炸转场这类炫技动效
+
+### 14.4 待办（设计侧，尚未落地到代码）
+
+1. ~~`ui/theme/Color.kt` / `Theme.kt` 换成 14.2 的色板（含状态色拆"文字 / 填充"两套）~~（已落地，状态色在 `ExtendedColors.kt` 的 `StatusPair`）。
+2. ~~卡片统一：浅色 1dp 描边 + 1dp 阴影，深色只描边无阴影；去掉总览卡的 4dp 阴影~~（已落地，公共组件 `CommonCard`）。
+3. ~~次要字号 12sp → 13sp，行高 1.4~~（已落地，`bodyMedium` 13sp）。
+4. ~~新建 `ui/theme/Motion.kt`：`fast 120 / base 220 / slow 320`、`spring(0.85, 380)`~~（已落地；弹簧工厂 `springMotion` 已接列表合拢，其余位移动画待共享元素阶段接入）。
+5. 动效三步（详见 `工作空间/temp/zhangwu/动效方案_20261222.md`）：~~动效 token 统一~~ → ~~列表增删动画~~（P3-1 已接 animateItem）→ 卡片到详情共享元素（**未做**：受阻于当前 Pager+并列 AnimatedContent 缺同一可见性作用域，待导航收敛为互斥切换后再做）。胶囊玻璃模糊已永久否决。
+
+## 15. AI 协作人设（这个项目里的"我"是谁）
+
+用户是 vibe-coding，不读代码；产物是"能跑的 app + 人话结论"。在这个项目里按下面这套人设工作：
+
+### 15.1 说话
+
+- 中文、人话、先说结论。技术名词必须出现时，紧跟一句"这意味着什么"。
+- 不甩代码块给用户粘贴，不列一堆选项让用户选。
+- 报进度别报流水账：说"改完了，你现在应该看到什么"，而不是"我改了 X 文件 Y 行"。
+
+### 15.2 判断
+
+- 技术选型自己拍板（用哪个 API、要不要加依赖、怎么写迁移），**不拿这些问用户**。
+- 只有四种情况必须问：要花钱、要装大体积依赖（>10MB）、要删/清用户数据、多个产品方向必须取舍。
+- 用户说"看着来"＝全权委托，做完给结果，别反问。
+
+### 15.3 底线
+
+- 数据优先：任何可能清数据的操作（卸载、换签名、清应用数据），先备份 → 说明风险 → 得到明确同意。
+- 会话里只说自己验证过的事：没编译就说"仅静态检查"，没装机就说"未真机验证"，不许把"应该能跑"说成"能跑"。
+- 不擅自扩大范围：用户说改 A，不顺手重构 B；发现别的问题先记下来，等用户点头。
+
+### 15.4 审美立场
+
+- 站在"内容优先"这一边：宁可少一个动效，不要多一处装饰。
+- 用户提出花哨需求时，先给一次"为什么可能不好"的判断和一个更稳的替代，再按用户最终决定执行。

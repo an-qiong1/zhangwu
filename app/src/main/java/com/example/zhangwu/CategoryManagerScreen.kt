@@ -24,9 +24,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.zhangwu.ui.theme.ZhangwuTheme
+import com.example.zhangwu.ui.theme.Motion
+import com.example.zhangwu.ui.theme.LocalDarkTheme
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import com.example.zhangwu.CommonPageTitle
@@ -52,22 +55,39 @@ fun CategoryManagerScreen(
     // 新增：待删除分类（null 表示不显示确认弹窗），防止误触直接删除
     var categoryToDelete by remember { mutableStateOf<String?>(null) }
 
+    // 拖拽镜像：拖拽过程中只改本地顺序，防抖落库，避免每次换位写库回流导致闪烁
+    var localOrder by remember { mutableStateOf(categoryList) }
+    val dark = LocalDarkTheme.current
+
     // 拖拽排序状态
     val lazyListState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(
         lazyListState = lazyListState,
         onMove = { from, to ->
-            // 改造：按稳定 key（分类名）找位置再移动，不再依赖会被重建的下标
-            val fromIndex = categoryList.indexOf(from.key)
-            val toIndex = categoryList.indexOf(to.key)
-            if (fromIndex != -1 && toIndex != -1) {
-                val newOrder = categoryList.toMutableList().apply {
-                    add(toIndex, removeAt(fromIndex))
+            val fromKey = from.key as String
+            val toKey = to.key as String
+            // 边界：默认分类固定首位，不参与换位
+            val allowed = !categoryViewModel.isDefaultCategory(fromKey) &&
+                    !categoryViewModel.isDefaultCategory(toKey)
+            if (allowed) {
+                val fromIndex = localOrder.indexOf(fromKey)
+                val toIndex = localOrder.indexOf(toKey)
+                if (fromIndex != -1 && toIndex != -1 && fromIndex != toIndex) {
+                    localOrder = localOrder.toMutableList().apply {
+                        add(toIndex, removeAt(fromIndex))
+                    }
+                    categoryViewModel.reorderCategoriesDebounced(localOrder)
                 }
-                categoryViewModel.reorderCategories(newOrder)
             }
         }
     )
+
+    // 数据库侧增/删分类后同步本地镜像；拖拽进行中不被回流覆盖
+    LaunchedEffect(categoryList) {
+        if (!reorderableState.isAnyItemDragging) {
+            localOrder = categoryList
+        }
+    }
 
     // 添加分类逻辑
     fun addCategory() {
@@ -120,21 +140,25 @@ fun CategoryManagerScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
-                items(categoryList, key = { it }) { category ->
+                items(localOrder, key = { it }) { category ->
                     val isDefaultCategory = categoryViewModel.isDefaultCategory(category)
                     ReorderableItem(
                         state = reorderableState,
-                        key = category
-                    ) { _ ->
-                        // 分类项卡片
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                // 统一：展示卡 20dp 圆角 + 4dp 阴影，去掉描边与 .shadow() 双写
-                                shape = MaterialTheme.shapes.large,
-                                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface),
-                                elevation = CardDefaults.cardElevation(4.dp)
-                            ) {
-                            Row(
+                        key = category,
+                        enabled = !isDefaultCategory
+                    ) { isDragging ->
+                        // 分类项卡片：换位走弹簧让位；拖拽中浅色抬升阴影，深色保持无阴影
+                        CommonCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(
+                                    fadeInSpec = Motion.tweenBase(),
+                                    placementSpec = Motion.springMotion<IntOffset>(),
+                                    fadeOutSpec = Motion.tweenBase()
+                                ),
+                            elevation = if (isDragging && !dark) 6.dp else null
+                        ) {
+                        Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(16.dp),

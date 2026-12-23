@@ -2,9 +2,11 @@ package com.example.zhangwu
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -20,6 +23,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +43,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.zhangwu.ui.theme.LocalDarkTheme
+import com.example.zhangwu.ui.theme.StatusPair
 import com.example.zhangwu.ui.theme.ZhangwuTheme
 
 // 统一页面标题栏（支持返回按钮和搜索图标，标题样式与资产主页面完全一致）
@@ -75,8 +83,7 @@ fun CommonPageTitle(
         // 标题（和资产页掌物字样完全一致）
         Text(
             text = title,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground
         )
 
@@ -141,7 +148,7 @@ fun CommonEmptyState(
         Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = text,
-            fontSize = 16.sp,
+            style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
@@ -155,7 +162,7 @@ fun CommonEmptyState(
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
-                Text(buttonText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(buttonText, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -192,6 +199,63 @@ fun CommonIconBadge(
     }
 }
 
+// 统一卡片：浅色 1dp 描边 + 1dp 轻阴影；深色只描边、无阴影（黑底黑影无效，只省 overdraw）。
+// 规格见 DESIGN.md 2.1 / 103。浮层（批量操作栏、大弹窗）不要用此组件，自行保留较高阴影。
+@Composable
+fun CommonCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.large,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
+    border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    elevation: Dp? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val dark = LocalDarkTheme.current
+    Card(
+        modifier = modifier,
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = border,
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation ?: if (dark) 0.dp else 1.dp),
+        content = content
+    )
+}
+
+// 统一状态胶囊：淡填充底 + 状态文字 + 前缀小圆点。
+// 规格见 DESIGN.md 2.3 / 109：高 24dp、圆角 12dp、左右内边距 8dp、无描边；
+// 浅色用浅底+深色文字，深色用深底+亮色文字。进度条/纯色块不在此列。
+@Composable
+fun StatusBadge(
+    label: String,
+    status: StatusPair,
+    modifier: Modifier = Modifier,
+    showDot: Boolean = true
+) {
+    Row(
+        modifier = modifier
+            .height(24.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(status.fill)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (showDot) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(status.text)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = status.text
+        )
+    }
+}
+
 // 统一分组列表行：图标块 + 主标题 + 副标题 + 箭头/自定义尾部
 // 注意：onClick 之后的 trailing 是可组合的尾部插槽。调用方写尾随 lambda 会绑定到 trailing 上，
 // 导致那段代码在每次重组时执行（历史 bug：点 tab/切深浅色自动跳浏览器、自动弹文件选择器）。
@@ -217,8 +281,7 @@ fun CommonSettingRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (subtitle.isNotBlank()) {
